@@ -282,7 +282,7 @@ Mᴇꜱꜱᴀɢᴇ : <b>{}</b>"""
 ‣ ʀᴜɴᴛɪᴍᴇ : {runtime} Minutes</a>
 
 » Result Shown in: {remaining_seconds} <i>seconds</i>
-» Requested by : {message.from_user.mention}</b>"""
+» Requested by : {user_mention}</b>"""
     
 
     RESTART_TXT = """

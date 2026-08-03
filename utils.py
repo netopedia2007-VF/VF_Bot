@@ -1,7 +1,7 @@
 import logging
 from pyrogram.errors import InputUserDeactivated, UserNotParticipant, FloodWait, UserIsBlocked, PeerIdInvalid
 from info import *
-from imdb import Cinemagoer 
+
 import asyncio
 from pyrogram.types import Message, InlineKeyboardButton, InlineKeyboardMarkup
 from pyrogram.errors import FloodWait, UserIsBlocked, MessageNotModified, PeerIdInvalid
@@ -30,7 +30,7 @@ BTN_URL_REGEX = re.compile(
     r"(\[([^\[]+?)\]\((buttonurl|buttonalert):(?:/{0,2})(.+?)(:same)?\))"
 )
 
-imdb = Cinemagoer() 
+
 TOKENS = {}
 VERIFIED = {}
 BANNED = {}
@@ -56,6 +56,7 @@ class temp(object):
     SETTINGS = {}
     IMDB_CAP = {}
     VERIFY = {}
+    INDEX_INTERVAL = INDEX_INTERVAL
 
 
 async def is_req_subscribed(bot, query):
@@ -103,82 +104,141 @@ async def get_status(bot_id):
 
     
 async def get_poster(query, bulk=False, id=False, file=None):
-    if not id:
-        query = (query.strip()).lower()
-        title = query
-        year = re.findall(r'[1-2]\d{3}$', query, re.IGNORECASE)
-        if year:
-            year = list_to_str(year[:1])
-            title = (query.replace(year, "")).strip()
-        elif file is not None:
-            year = re.findall(r'[1-2]\d{3}', file, re.IGNORECASE)
+    try:
+        timeout = aiohttp.ClientTimeout(total=4)
+        if not id:
+            query = (query.strip()).lower()
+            title = query
+            year = re.findall(r'[1-2]\d{3}$', query, re.IGNORECASE)
             if year:
-                year = list_to_str(year[:1]) 
-        else:
-            year = None
-        movieid = imdb.search_movie(title.lower(), results=10)
-        if not movieid:
-            return None
-        if year:
-            filtered=list(filter(lambda k: str(k.get('year')) == str(year), movieid))
+                year = list_to_str(year[:1])
+                title = (query.replace(year, "")).strip()
+            elif file is not None:
+                year = re.findall(r'[1-2]\d{3}', file, re.IGNORECASE)
+                if year:
+                    year = list_to_str(year[:1]) 
+            else:
+                year = None
+                
+            search_url = f"https://api.themoviedb.org/3/search/multi?api_key={TMDB_API_KEY}&query={title}"
+            if year:
+                search_url += f"&year={year}"
+                
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(search_url) as response:
+                    if response.status != 200:
+                        return None
+                    data = await response.json()
+                    results = data.get("results", [])
+                    
+            if not results:
+                return None
+                
+            filtered = [res for res in results if res.get('media_type') in ['movie', 'tv']]
             if not filtered:
-                filtered = movieid
-        else:
-            filtered = movieid
-        movieid=list(filter(lambda k: k.get('kind') in ['movie', 'tv series'], filtered))
-        if not movieid:
-            movieid = filtered
-        if bulk:
-            return movieid
-        movieid = movieid[0].movieID
-    else:
-        movieid = query
-    movie = imdb.get_movie(movieid)
-    if movie.get("original air date"):
-        date = movie["original air date"]
-    elif movie.get("year"):
-        date = movie.get("year")
-    else:
-        date = "N/A"
-    plot = ""
-    if not LONG_IMDB_DESCRIPTION:
-        plot = movie.get('plot')
-        if plot and len(plot) > 0:
-            plot = plot[0]
-    else:
-        plot = movie.get('plot outline')
-    if plot and len(plot) > 800:
-        plot = plot[0:800] + "..."
+                filtered = results
+                
+            if bulk:
+                class DummyMovie:
+                    def __init__(self, t, y, mid):
+                        self.title = t
+                        self.year = y
+                        self.movieID = mid
+                    def get(self, key):
+                        if key == "title": return self.title
+                        if key == "year": return self.year
+                        return None
 
-    return {
-        'title': movie.get('title'),
-        'votes': movie.get('votes'),
-        "aka": list_to_str(movie.get("akas")),
-        "seasons": movie.get("number of seasons"),
-        "box_office": movie.get('box office'),
-        'localized_title': movie.get('localized title'),
-        'kind': movie.get("kind"),
-        "imdb_id": f"tt{movie.get('imdbID')}",
-        "cast": list_to_str(movie.get("cast")),
-        "runtime": list_to_str(movie.get("runtimes")),
-        "countries": list_to_str(movie.get("countries")),
-        "certificates": list_to_str(movie.get("certificates")),
-        "languages": list_to_str(movie.get("languages")),
-        "director": list_to_str(movie.get("director")),
-        "writer":list_to_str(movie.get("writer")),
-        "producer":list_to_str(movie.get("producer")),
-        "composer":list_to_str(movie.get("composer")) ,
-        "cinematographer":list_to_str(movie.get("cinematographer")),
-        "music_team": list_to_str(movie.get("music department")),
-        "distributors": list_to_str(movie.get("distributors")),
-        'release_date': date,
-        'year': movie.get('year'),
-        'genres': list_to_str(movie.get("genres")),
-        'poster': movie.get('full-size cover url'),
-        'plot': plot,
-        'rating': str(movie.get("rating")),
-        'url':f'https://www.imdb.com/title/tt{movieid}'
-    }
+                return [
+                    DummyMovie(
+                        res.get("title") or res.get("name"),
+                        (res.get("release_date") or res.get("first_air_date") or "").split("-")[0],
+                        f"{res.get('media_type', 'movie')}:{res.get('id')}"
+                    )
+                    for res in filtered
+                ]
+                
+            tmdb_id = filtered[0].get("id")
+            media_type = filtered[0].get("media_type", "movie")
+        else:
+            # id could be like "movie:123" or just "123"
+            query = str(query)
+            if ":" in query:
+                media_type, tmdb_id = query.split(":")
+            else:
+                media_type = "movie"
+                tmdb_id = query
+
+        details_url = f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}?api_key={TMDB_API_KEY}&append_to_response=credits"
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(details_url) as response:
+                if response.status != 200:
+                    if media_type == "movie":
+                        details_url = f"https://api.themoviedb.org/3/tv/{tmdb_id}?api_key={TMDB_API_KEY}&append_to_response=credits"
+                        async with session.get(details_url) as tv_response:
+                            if tv_response.status != 200:
+                                return None
+                            movie = await tv_response.json()
+                            media_type = "tv"
+                    else:
+                        return None
+                else:
+                    movie = await response.json()
+
+        title = movie.get("title") or movie.get("name")
+        
+        release_date = movie.get("release_date") or movie.get("first_air_date") or "N/A"
+        year = release_date.split("-")[0] if release_date != "N/A" else "N/A"
+        
+        plot = movie.get("overview") or ""
+        if plot and len(plot) > 800:
+            plot = plot[0:800] + "..."
+            
+        poster_path = movie.get("poster_path") or movie.get("backdrop_path")
+        poster_url = f"https://image.tmdb.org/t/p/original{poster_path}" if poster_path else None
+        
+        credits = movie.get("credits", {})
+        cast_list = [actor.get("name") for actor in credits.get("cast", [])[:5]]
+        crew_list = credits.get("crew", [])
+        director = [member.get("name") for member in crew_list if member.get("job") == "Director"]
+        writer = [member.get("name") for member in crew_list if member.get("department") == "Writing"]
+        producer = [member.get("name") for member in crew_list if member.get("job") == "Producer"]
+        
+        genres = [g.get("name") for g in movie.get("genres", [])]
+
+        return {
+            'title': title,
+            'votes': movie.get('vote_count'),
+            "aka": "N/A", 
+            "seasons": movie.get("number_of_seasons", "N/A"),
+            "box_office": movie.get('revenue', "N/A"),
+            'localized_title': title,
+            'kind': media_type,
+            "imdb_id": movie.get("imdb_id", ""),
+            "cast": list_to_str(cast_list),
+            "runtime": list_to_str([movie.get("runtime")] if movie.get("runtime") else []),
+            "countries": list_to_str([c.get("name") for c in movie.get("production_countries", [])]),
+            "certificates": "N/A", 
+            "languages": list_to_str([l.get("english_name") for l in movie.get("spoken_languages", [])]),
+            "director": list_to_str(director),
+            "writer": list_to_str(writer),
+            "producer": list_to_str(producer),
+            "composer": "N/A",
+            "cinematographer": "N/A",
+            "music_team": "N/A",
+            "distributors": list_to_str([c.get("name") for c in movie.get("production_companies", [])]),
+            'release_date': release_date,
+            'year': year,
+            'genres': list_to_str(genres),
+            'poster': poster_url,
+            'plot': plot,
+            'rating': str(movie.get("vote_average", "")),
+            'url': f'https://www.themoviedb.org/{media_type}/{tmdb_id}'
+        }
+    except Exception as e:
+        logger.debug(f"get_poster error: {e}")
+        return None
+
 
 
 async def broadcast_messages(user_id, message):
@@ -795,45 +855,46 @@ async def get_cap(settings, remaining_seconds, files, query, total_results, sear
             for file in files:
                 cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>📁 [{get_size(file.file_size)}] {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
         else:
-            imdb = await get_poster(search, file=(files[0]).file_name) if settings["imdb"] else None
-            if imdb:
+            tmdb = await get_poster(search, file=(files[0]).file_name) if settings["imdb"] else None
+            if tmdb:
                 TEMPLATE = script.IMDB_TEMPLATE_TXT
+                user_mention = query.from_user.mention
                 cap = TEMPLATE.format(
                     qurey=search,
-                    title=imdb['title'],
-                    votes=imdb['votes'],
-                    aka=imdb["aka"],
-                    seasons=imdb["seasons"],
-                    box_office=imdb['box_office'],
-                    localized_title=imdb['localized_title'],
-                    kind=imdb['kind'],
-                    imdb_id=imdb["imdb_id"],
-                    cast=imdb["cast"],
-                    runtime=imdb["runtime"],
-                    countries=imdb["countries"],
-                    certificates=imdb["certificates"],
-                    languages=imdb["languages"],
-                    director=imdb["director"],
-                    writer=imdb["writer"],
-                    producer=imdb["producer"],
-                    composer=imdb["composer"],
-                    cinematographer=imdb["cinematographer"],
-                    music_team=imdb["music_team"],
-                    distributors=imdb["distributors"],
-                    release_date=imdb['release_date'],
-                    year=imdb['year'],
-                    genres=imdb['genres'],
-                    poster=imdb['poster'],
-                    plot=imdb['plot'],
-                    rating=imdb['rating'],
-                    url=imdb['url'],
+                    title=tmdb['title'],
+                    votes=tmdb['votes'],
+                    aka=tmdb["aka"],
+                    seasons=tmdb["seasons"],
+                    box_office=tmdb['box_office'],
+                    localized_title=tmdb['localized_title'],
+                    kind=tmdb['kind'],
+                    imdb_id=tmdb["imdb_id"],
+                    cast=tmdb["cast"],
+                    runtime=tmdb["runtime"],
+                    countries=tmdb["countries"],
+                    certificates=tmdb["certificates"],
+                    languages=tmdb["languages"],
+                    director=tmdb["director"],
+                    writer=tmdb["writer"],
+                    producer=tmdb["producer"],
+                    composer=tmdb["composer"],
+                    cinematographer=tmdb["cinematographer"],
+                    music_team=tmdb["music_team"],
+                    distributors=tmdb["distributors"],
+                    release_date=tmdb['release_date'],
+                    year=tmdb['year'],
+                    genres=tmdb['genres'],
+                    poster=tmdb['poster'],
+                    plot=tmdb['plot'],
+                    rating=tmdb['rating'],
+                    url=tmdb['url'],
                     **locals()
                 )
                 cap+="\n\n<b>📚 <u>Your Requested Files</u> 👇\n\n</b>"
                 for file in files:
                     cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>📁 {get_size(file.file_size)} ▷ {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
             else:
-                cap = f"<b>🧿 ᴛɪᴛʟᴇ : <code>{search}</code>\n📂 ᴛᴏᴛᴀʟ ꜰɪʟᴇꜱ : <code>{total_results}</code>\n📝 ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ : {message.from_user.mention}\n⏰ ʀᴇsᴜʟᴛ ɪɴ : <code>{remaining_seconds} Sᴇᴄᴏɴᴅs</code>\n⚜️ ᴘᴏᴡᴇʀᴇᴅ ʙʏ : 👇\n⚡ {message.chat.title}\n</b>"
+                cap = f"<b>🧿 ᴛɪᴛʟᴇ : <code>{search}</code>\n📂 ᴛᴏᴛᴀʟ ꜰɪʟᴇꜱ : <code>{total_results}</code>\n📝 ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ : {query.from_user.mention}\n⏰ ʀᴇsᴜʟᴛ ɪɴ : <code>{remaining_seconds} Sᴇᴄᴏɴᴅs</code>\n</b>"
                 cap+="\n\n<b>📚 <u>Your Requested Files</u> 👇\n\n</b>"
                 for file in files:
                     cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>📁 {get_size(file.file_size)} ▷ {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"

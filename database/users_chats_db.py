@@ -3,28 +3,6 @@ import motor.motor_asyncio
 from info import *
 import datetime
 import pytz  
-from pymongo.errors import DuplicateKeyError
-from pymongo import MongoClient
-
-my_client = MongoClient(DATABASE_URI)
-mydb = my_client["filename"]
-
-async def add_name(user_id, filename):
-    user_db = mydb[str(user_id)]
-    user = {'_id': filename}
-    existing_user = user_db.find_one({'_id': filename})
-    if existing_user is not None:
-        return False
-    try:
-        user_db.insert_one(user)
-        return True
-    except DuplicateKeyError:
-        return False
-      
-async def delete_all_msg(user_id):
-    user_db = mydb[str(user_id)]
-    user_db.delete_many({})
-
 
 class Database:
     
@@ -281,3 +259,6 @@ class Database:
         
 db = Database(DATABASE_URI, DATABASE_NAME)
 db2 = Database(DATABASE_URI2, DATABASE_NAME)
+
+async def delete_all_msg(user_id=None):
+    return True

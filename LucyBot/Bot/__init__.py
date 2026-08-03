@@ -1,9 +1,10 @@
 import logging
 import logging.config
+import asyncio
 logging.config.fileConfig('logging.conf')
 logging.getLogger().setLevel(logging.INFO)
 logging.getLogger("pyrogram").setLevel(logging.ERROR)
-logging.getLogger("imdbpy").setLevel(logging.ERROR)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -12,6 +13,7 @@ logging.getLogger("aiohttp").setLevel(logging.ERROR)
 logging.getLogger("aiohttp.web").setLevel(logging.ERROR)
 
 from pyrogram import Client
+from pyrogram.errors import FloodWait
 from database.ia_filterdb import Media
 from info import *
 from utils import temp
@@ -66,10 +68,17 @@ class CodeflixBot(Client):
         """
         current = offset
         while True:
-            new_diff = min(200, limit - current)
-            if new_diff <= 0:
+            batch_size = min(200, limit - current + 1)
+            if batch_size <= 0:
                 return
-            messages = await self.get_messages(chat_id, list(range(current, current+new_diff+1)))
+            while True:
+                try:
+                    messages = await self.get_messages(chat_id, list(range(current, current + batch_size)))
+                    break
+                except FloodWait as e:
+                    wait_time = getattr(e, "value", getattr(e, "x", 0)) + 1
+                    logging.warning("FloodWait while fetching messages. Sleeping for %s seconds.", wait_time)
+                    await asyncio.sleep(wait_time)
             for message in messages:
                 yield message
                 current += 1

@@ -50,22 +50,11 @@ fuzzywuzzy
 instaloader==4.9.5
 python-Levenshtein
 
-# AI Tools
-bard
 beautifulsoup4
-google-generativeai
-googletrans==3.1.0a0
-gtts==2.3.1
-lexica-api
-MukeshAPI
-qrcode
-textblob
-langdetect 
 
 # Git-based Packages
-git+https://github.com/Joelkb/cinemagoer
+
 
 # Other Tools
 apscheduler
 opencv-python-headless==4.8.1.78
-telegraph==2.2.0

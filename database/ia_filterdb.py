@@ -7,10 +7,9 @@ from pymongo.errors import DuplicateKeyError
 from umongo import Instance, Document, fields
 from motor.motor_asyncio import AsyncIOMotorClient
 from marshmallow.exceptions import ValidationError
-from info import CAPTION_LANGUAGES, DATABASE_URI, DATABASE_URI2, DATABASE_NAME, COLLECTION_NAME, USE_CAPTION_FILTER, MAX_B_TN, MOVIE_UPDATE_CHANNEL, OWNERID
+import urllib.parse
+from info import CAPTION_LANGUAGES, DATABASE_URI, DATABASE_URI2, DATABASE_NAME, COLLECTION_NAME, USE_CAPTION_FILTER, MAX_B_TN, MOVIE_UPDATE_CHANNEL, OWNERID, UPDATE_CHANNEL_HEADER, BOT_USERNAME
 from utils import get_settings, save_group_settings, temp, get_status
-from database.users_chats_db import add_name
-from .Imdbposter import get_movie_details, fetch_image
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 logger = logging.getLogger(__name__)
@@ -99,8 +98,12 @@ async def save_file(bot, media):
       return False, 0
     else:
         logger.info(f'{getattr(media, "file_name", "NO_FILE")} is saved to database')
-        if await get_status(bot.me.id):
-            await send_msg(bot, file.file_name, file.caption)
+        try:
+            bot_id = getattr(getattr(bot, 'me', None), 'id', None) or int(BOT_TOKEN.split(":")[0])
+            if await get_status(bot_id):
+                await send_msg(bot, file.file_name, file.caption)
+        except Exception as e:
+            logger.error(f"Error triggering send_msg: {e}")
         return True, 1
 
 async def get_search_results(chat_id, query, file_type=None, max_results=10, offset=0, filter=False):
@@ -251,66 +254,165 @@ def unpack_new_file_id(new_file_id):
     return file_id, file_ref
 
 
-async def send_msg(bot, filename, caption): 
+GENRE_LIST = [
+    "Action", "Adventure", "Animation", "Biography", "Comedy", "Crime",
+    "Documentary", "Drama", "Family", "Fantasy", "Film-Noir", "Game-Show",
+    "History", "Horror", "Music", "Musical", "Mystery", "News", "Reality-TV",
+    "Romance", "Sci-Fi", "Short", "Sport", "Talk-Show", "Thriller", "War", "Western"
+]
+
+def extract_languages(text):
+    if not text:
+        return ""
+    found = []
+    text_lower = text.lower()
+    for lang in CAPTION_LANGUAGES:
+        pattern = r'\b' + re.escape(lang.lower()) + r'\b'
+        if re.search(pattern, text_lower):
+            found.append(lang)
+    if "hin" in text_lower and "Hindi" not in found:
+        found.append("Hindi")
+    if "eng" in text_lower and "English" not in found:
+        found.append("English")
+    if "kor" in text_lower and "Korean" not in found:
+        found.append("Korean")
+    if "tam" in text_lower and "Tamil" not in found:
+        found.append("Tamil")
+    if "tel" in text_lower and "Telugu" not in found:
+        found.append("Telugu")
+    if not found:
+        if "dual" in text_lower:
+            found.append("Dual Audio")
+        elif "multi" in text_lower:
+            found.append("Multi Audio")
+    return ", ".join(found)
+
+def extract_genres(text):
+    if not text:
+        return ""
+    found = []
+    text_lower = text.lower()
+    for g in GENRE_LIST:
+        if re.search(r'\b' + re.escape(g.lower()) + r'\b', text_lower):
+            found.append(g)
+    return ", ".join(found)
+
+def parse_media_info(filename, caption=""):
+    raw = filename or ""
+    cap = caption or ""
+    clean = re.sub(r'https?://\S+|www\.\S+', '', raw)
+    clean = re.sub(r'\(\@\S+\)|\[\@\S+\]|\b@\S+', '', clean)
+    clean = re.sub(r'\[.*?\]|\(.*?\)', ' ', clean)
+    clean = re.sub(r'[_.\-+]', ' ', clean)
+    clean = re.sub(r'\s+', ' ', clean).strip()
+
+    # Season / Episode / Year detection
+    se_pattern = r'(?i)\bs\s*0*(\d{1,2})\s*e\s*0*(\d{1,3})\b'
+    season_pattern = r'(?i)\b(?:s|season)\s*0*(\d{1,2})\b'
+    ep_pattern = r'(?i)\b(?:e|ep|episode)\s*0*(\d{1,3})\b'
+    year_pattern = r'\b(19\d\d|20\d\d)\b'
+
+    se_match = re.search(se_pattern, clean)
+    season_match = re.search(season_pattern, clean)
+    episode_match = re.search(ep_pattern, clean)
+    year_match = re.search(year_pattern, clean)
+
+    is_series = bool(se_match or season_match or episode_match or "series" in (raw + " " + cap).lower() or "season" in (raw + " " + cap).lower())
+
+    season_num = None
+    if se_match:
+        season_num = int(se_match.group(1))
+        title_part = clean[:se_match.start()]
+    elif season_match:
+        season_num = int(season_match.group(1))
+        title_part = clean[:season_match.start()]
+    elif episode_match:
+        title_part = clean[:episode_match.start()]
+    elif year_match:
+        title_part = clean[:year_match.start()]
+    else:
+        title_part = clean
+
+    year_val = year_match.group(1) if year_match else None
+
+    junk_terms = [
+        r'\b\d{3,4}p\b', r'\b4k\b', r'\b2k\b', r'\bhdrip\b', r'\bweb-?dl\b', r'\bwebrip\b',
+        r'\bbluray\b', r'\bdvdrip\b', r'\bhevc\b', r'\bx264\b', r'\bx265\b', r'\b10bit\b',
+        r'\baac(?:\d(?:\.\d)?)?\b', r'\bdual audio\b', r'\bmulti audio\b', r'\besub\b', r'\bmkv\b', r'\bmp4\b',
+        r'\bavi\b', r'\bcomplete\b', r'\ball episodes\b', r'\bhindi\b', r'\benglish\b',
+        r'\btamil\b', r'\btelugu\b', r'\bkorean\b', r'\bhdcam\b', r'\bpredvd\b', r'\bdts\b',
+        r'\bhdtv\b', r'\bseries\b', r'\bseason\b'
+    ]
+    for term in junk_terms:
+        title_part = re.sub(term, '', title_part, flags=re.IGNORECASE)
+
+    title = re.sub(r'\s+', ' ', title_part).strip(' -_.:')
+    if not title:
+        title = raw.rsplit('.', 1)[0]
+
+    if is_series:
+        s_tag = f"S{season_num:02d}" if season_num else "S01"
+        display_title = f"{title} {s_tag}"
+        tag = "#SERIES"
+        dedup_key = f"{title.lower()}_{s_tag.lower()}"
+        search_query = f"{title} {s_tag}"
+    else:
+        display_title = f"{title} ({year_val})" if year_val else title
+        tag = "#MOVIE"
+        dedup_key = f"{title.lower()}_{year_val or ''}"
+        search_query = f"{title} {year_val}" if year_val else title
+
+    combined_text = f"{raw} {cap}"
+    langs = extract_languages(combined_text)
+    if not langs:
+        langs = "Hindi, English"
+
+    genres = extract_genres(combined_text)
+    if not genres:
+        genres = "Crime, Drama, Mystery" if is_series else "Action, Drama"
+
+    encoded_q = urllib.parse.quote(search_query)
+    imdb_link = f"https://www.imdb.com/find/?q={encoded_q}"
+    tmdb_link = f"https://www.themoviedb.org/search?query={encoded_q}"
+
+    clean_btn_query = re.sub(r'[^a-zA-Z0-9]+', '-', search_query).strip('-')
+    header = UPDATE_CHANNEL_HEADER or "VeloraFilms"
+
+    msg = (
+        f"<b>{header} #PREMIUM</b>\n"
+        f"<b>✅ {display_title} {tag}</b>\n\n"
+        f"<blockquote><b>🎙 {langs} ❞</b></blockquote>\n\n"
+        f"<b><a href=\"{imdb_link}\">⭐ IMDb</a> | <a href=\"{tmdb_link}\">🎭 TMDB</a></b>\n"
+        f"<b>🎬 Genre: {genres}</b>"
+    )
+    return {
+        "text": msg,
+        "dedup_key": dedup_key,
+        "search_query": search_query,
+        "clean_btn_query": clean_btn_query
+    }
+
+async def send_msg(bot, filename, caption):
+    if not MOVIE_UPDATE_CHANNEL:
+        return
     try:
-        filename = re.sub(r'\(\@\S+\)|\[\@\S+\]|\b@\S+|\bwww\.\S+', '', filename).strip()
-        caption = re.sub(r'\(\@\S+\)|\[\@\S+\]|\b@\S+|\bwww\.\S+', '', caption).strip()
-        
-        year_match = re.search(r"\b(19|20)\d{2}\b", caption)
-        year = year_match.group(0) if year_match else None
+        parsed = parse_media_info(filename, caption)
+        text = parsed["text"]
+        btn_query = parsed["clean_btn_query"]
+        bot_username = getattr(temp, "U_NAME", None) or getattr(bot, "username", None) or getattr(getattr(bot, "me", None), "username", None) or BOT_USERNAME or "VeloraMoviesBot"
+        if bot_username.startswith('@'):
+            bot_username = bot_username[1:]
+        btn = [[InlineKeyboardButton('🔍 Tap To Search ↗', url=f"https://t.me/{bot_username}?start=getfile-{btn_query}")]]
 
-        pattern = r"(?i)(?:s|season)0*(\d{1,2})"
-        season = re.search(pattern, caption) or re.search(pattern, filename)
-        season = season.group(1) if season else None 
-
-        if year:
-            filename = filename[: filename.find(year) + 4]  
-        elif season and season in filename:
-            filename = filename[: filename.find(season) + 1]
-
-        qualities = ["ORG", "org", "hdcam", "HDCAM", "HQ", "hq", "HDRip", "hdrip", "camrip", "CAMRip", "hdtc", "predvd", "DVDscr", "dvdscr", "dvdrip", "dvdscr", "HDTC", "dvdscreen", "HDTS", "hdts"]
-        quality = await get_qualities(caption.lower(), qualities) or "HDRip"
-
-        language = ""
-        possible_languages = CAPTION_LANGUAGES
-        for lang in possible_languages:
-            if lang.lower() in caption.lower():
-                language += f"{lang}, "
-        language = language[:-2] if language else "Not idea 😄"
-
-        filename = re.sub(r"[\(\)\[\]\{\}:;'\-!]", "", filename)
-
-        text = "#𝑵𝒆𝒘_𝑭𝒊𝒍𝒆_𝑨𝒅𝒅𝒆𝒅 ✅\n\n👷𝑵𝒂𝒎𝒆: `{}`\n\n🌳𝑸𝒖𝒂𝒍𝒊𝒕𝒚: {}\n\n🍁𝑨𝒖𝒅𝒊𝒐: {}"
-        text = text.format(filename, quality, language)
-
-        if await add_name(OWNERID, filename):
-            imdb = await get_movie_details(filename)  
-            resized_poster = None
-
-            if imdb:
-                poster_url = imdb.get('poster_url')
-                if poster_url:
-                    resized_poster = await fetch_image(poster_url)  
-
-            filenames = filename.replace(" ", '-')
-            btn = [[InlineKeyboardButton('🌲 Get Files 🌲', url=f"https://telegram.me/{temp.U_NAME}?start=getfile-{filenames}")]]
-            
-            if resized_poster:
-                await bot.send_photo(chat_id=MOVIE_UPDATE_CHANNEL, photo=resized_poster, caption=text, reply_markup=InlineKeyboardMarkup(btn))
-            else:              
-                await bot.send_message(chat_id=MOVIE_UPDATE_CHANNEL, text=text, reply_markup=InlineKeyboardMarkup(btn))
-
-    except:
-        pass
-
-async def get_qualities(text, qualities: list):
-    """Get all Quality from text"""
-    quality = []
-    for q in qualities:
-        if q in text:
-            quality.append(q)
-    quality = ", ".join(quality)
-    return quality[:-2] if quality.endswith(", ") else quality
+        await bot.send_message(
+            chat_id=MOVIE_UPDATE_CHANNEL,
+            text=text,
+            reply_markup=InlineKeyboardMarkup(btn),
+            disable_web_page_preview=True
+        )
+        logger.info(f"Successfully posted update notification for '{filename}' in {MOVIE_UPDATE_CHANNEL}")
+    except Exception as e:
+        logger.exception(f"Failed to send movie update to {MOVIE_UPDATE_CHANNEL}: {e}")
 
 
 

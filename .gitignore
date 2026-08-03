@@ -1,0 +1,23 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environment & Sessions
+.env
+*.session
+*.session-journal
+
+# Logs
+*.log
+*.LOG
+TELEGRAM BOT.LOG
+bot_output.log
+debug.log
+trace.log
+
+# Downloads & temp files
+downloads/
+test_*.py
+scratch/

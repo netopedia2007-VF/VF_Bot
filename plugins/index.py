@@ -13,6 +13,37 @@ logger.setLevel(logging.INFO)
 lock = asyncio.Lock()
 
 
+def get_flood_wait_seconds(error):
+    return getattr(error, "value", getattr(error, "x", 0))
+
+
+async def save_file_with_flood_wait(bot, media):
+    while True:
+        try:
+            return await save_file(bot, media)
+        except FloodWait as e:
+            wait_time = get_flood_wait_seconds(e) + 1
+            logger.warning("FloodWait while indexing. Sleeping for %s seconds.", wait_time)
+            await asyncio.sleep(wait_time)
+
+
+async def sleep_between_indexed_files():
+    if temp.INDEX_INTERVAL > 0:
+        await asyncio.sleep(temp.INDEX_INTERVAL)
+
+
+async def edit_index_status(message, text, reply_markup=None):
+    while True:
+        try:
+            if reply_markup:
+                return await message.edit_text(text=text, reply_markup=reply_markup)
+            return await message.edit(text)
+        except FloodWait as e:
+            wait_time = get_flood_wait_seconds(e) + 1
+            logger.warning("FloodWait while editing index status. Sleeping for %s seconds.", wait_time)
+            await asyncio.sleep(wait_time)
+
+
 @Client.on_callback_query(filters.regex(r'^index'))
 async def index_files(bot, query):
     if query.data.startswith('index_cancel'):
@@ -35,7 +66,8 @@ async def index_files(bot, query):
         await bot.send_message(int(from_user),
                                f'Your Submission for indexing {chat} has been accepted by our moderators and will be added soon.',
                                reply_to_message_id=int(lst_msg_id))
-    await msg.edit(
+    await edit_index_status(
+        msg,
         "Starting Indexing",
         reply_markup=InlineKeyboardMarkup(
             [[InlineKeyboardButton('Cancel', callback_data='index_cancel')]]
@@ -122,6 +154,24 @@ async def set_skip_number(bot, message):
         await message.reply("Give me a skip number")
 
 
+@Client.on_message(filters.command('setindexinterval') & filters.user(ADMINS))
+async def set_index_interval(bot, message):
+    if ' ' not in message.text:
+        return await message.reply(
+            f"Current indexing interval is <code>{temp.INDEX_INTERVAL}</code> seconds per file.\n\n"
+            "Usage: <code>/setindexinterval 1</code>"
+        )
+
+    _, interval = message.text.split(" ", 1)
+    try:
+        interval = max(0.0, float(interval))
+    except ValueError:
+        return await message.reply("Index interval should be a number, like 1 or 0.5.")
+
+    temp.INDEX_INTERVAL = interval
+    await message.reply(f"Successfully set indexing interval as <code>{interval}</code> seconds per file.")
+
+
 async def index_files_to_db(lst_msg_id, chat, msg, bot):
     total_files = 0
     duplicate = 0
@@ -135,13 +185,14 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot):
             temp.CANCEL = False
             async for message in bot.iter_messages(chat, lst_msg_id, temp.CURRENT):
                 if temp.CANCEL:
-                    await msg.edit(f"Successfully Cancelled!!\n\nSaved <code>{total_files}</code> files to dataBase!\nDuplicate Files Skipped: <code>{duplicate}</code>\nDeleted Messages Skipped: <code>{deleted}</code>\nNon-Media messages skipped: <code>{no_media + unsupported}</code>(Unsupported Media - `{unsupported}` )\nErrors Occurred: <code>{errors}</code>")
+                    await edit_index_status(msg, f"Successfully Cancelled!!\n\nSaved <code>{total_files}</code> files to dataBase!\nDuplicate Files Skipped: <code>{duplicate}</code>\nDeleted Messages Skipped: <code>{deleted}</code>\nNon-Media messages skipped: <code>{no_media + unsupported}</code>(Unsupported Media - `{unsupported}` )\nErrors Occurred: <code>{errors}</code>")
                     break
                 current += 1
                 if current % 80 == 0:
                     can = [[InlineKeyboardButton('Cancel', callback_data='index_cancel')]]
                     reply = InlineKeyboardMarkup(can)
-                    await msg.edit_text(
+                    await edit_index_status(
+                        msg,
                         text=f"Total messages fetched: <code>{current}</code>\nTotal messages saved: <code>{total_files}</code>\nDuplicate Files Skipped: <code>{duplicate}</code>\nDeleted Messages Skipped: <code>{deleted}</code>\nNon-Media messages skipped: <code>{no_media + unsupported}</code>(Unsupported Media - `{unsupported}` )\nErrors Occurred: <code>{errors}</code>",
                         reply_markup=reply)
                 if message.empty:
@@ -159,16 +210,17 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot):
                     continue
                 media.file_type = message.media.value
                 media.caption = message.caption
-                aynav, vnay = await save_file(bot, media)
+                aynav, vnay = await save_file_with_flood_wait(bot, media)
                 if aynav:
                     total_files += 1
                 elif vnay == 0:
                     duplicate += 1
                 elif vnay == 2:
                     errors += 1
+                await sleep_between_indexed_files()
         except Exception as e:
             logger.exception(e)
-            await msg.edit(f'Error: {e}')
+            await edit_index_status(msg, f'Error: {e}')
         else:
-            await msg.edit(f'Succesfully saved <code>{total_files}</code> to dataBase!\nDuplicate Files Skipped: <code>{duplicate}</code>\nDeleted Messages Skipped: <code>{deleted}</code>\nNon-Media messages skipped: <code>{no_media + unsupported}</code>(Unsupported Media - `{unsupported}` )\nErrors Occurred: <code>{errors}</code>')
+            await edit_index_status(msg, f'Succesfully saved <code>{total_files}</code> to dataBase!\nDuplicate Files Skipped: <code>{duplicate}</code>\nDeleted Messages Skipped: <code>{deleted}</code>\nNon-Media messages skipped: <code>{no_media + unsupported}</code>(Unsupported Media - `{unsupported}` )\nErrors Occurred: <code>{errors}</code>')
 

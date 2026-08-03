@@ -2750,17 +2750,34 @@ async def auto_filter(client, msg, spoll=False):
             files, offset, total_results = await get_search_results(message.chat.id ,search, offset=0, filter=True)
             settings = await get_settings(message.chat.id)
             if not files:
-                #await m.delete()
-                if settings["spell_check"]:
-                    ai_sts = await m.edit('ᴘʟᴇᴀꜱᴇ ᴡᴀɪᴛ, ʟᴜᴄʏ ɪꜱ ᴄʜᴇᴄᴋɪɴɢ ʏᴏᴜʀ ꜱᴘᴇʟʟɪɴɢ...')
-                    is_misspelled = await ai_spell_check(chat_id = message.chat.id,wrong_name=search)
-                    if is_misspelled:
-                        await ai_sts.edit(f'<b>✅ʟᴜᴄʏ sᴜɢɢᴇsᴛᴇᴅ <code> {is_misspelled}</code> \nsᴏ ɪᴍ sᴇᴀʀᴄʜɪɴɢ ғᴏᴛ <code>{is_misspelled}</code></b>')
-                        await asyncio.sleep(2)
-                        message.text = is_misspelled
-                        await ai_sts.delete()
-                        return await auto_filter(client, message)
-                    await ai_sts.delete()
+                if settings.get("spell_check", True):
+                    ai_sts = None
+                    try:
+                        ai_sts = await m.edit('ᴘʟᴇᴀꜱᴇ ᴡᴀɪᴛ, ʟᴜᴄʏ ɪꜱ ᴄʜᴇᴄᴋɪɴɢ ʏᴏᴜʀ ꜱᴘᴇʟʟɪɴɢ...')
+                        is_misspelled = await ai_spell_check(chat_id=message.chat.id, wrong_name=search)
+                        if is_misspelled:
+                            await ai_sts.edit(f'<b>✅ ʟᴜᴄʏ sᴜɢɢᴇsᴛᴇᴅ <code>{is_misspelled}</code>\nsᴏ ɪᴍ sᴇᴀʀᴄʜɪɴɢ ғᴏʀ <code>{is_misspelled}</code></b>')
+                            await asyncio.sleep(1.5)
+                            message.text = is_misspelled
+                            try:
+                                await ai_sts.delete()
+                            except:
+                                pass
+                            return await auto_filter(client, message)
+                    except Exception as e:
+                        logger.error(f"Spell check error: {e}")
+                    finally:
+                        if ai_sts:
+                            try:
+                                await ai_sts.delete()
+                            except:
+                                pass
+                    return await advantage_spell_chok(client, message)
+                else:
+                    try:
+                        await m.delete()
+                    except:
+                        pass
                     return await advantage_spell_chok(client, message)
         else:
             return
@@ -2953,72 +2970,79 @@ async def auto_filter(client, msg, spoll=False):
             await message.delete()
 
 async def ai_spell_check(chat_id, wrong_name):
-    async def search_movie(wrong_name):
-        search_results = imdb.search_movie(wrong_name)
-        movie_list = [movie['title'] for movie in search_results]
-        return movie_list
-    movie_list = await search_movie(wrong_name)
-    if not movie_list:
-        return
-    for _ in range(5):
-        closest_match = process.extractOne(wrong_name, movie_list)
-        if not closest_match or closest_match[1] <= 80:
-            return 
-        movie = closest_match[0]
-        files, offset, total_results = await get_search_results(chat_id=chat_id, query=movie)
-        if files:
-            return movie
-        movie_list.remove(movie)
+    try:
+        movies = await get_poster(wrong_name, bulk=True)
+        if not movies:
+            return None
+        movie_list = [m.get('title') for m in movies if m.get('title')]
+        if not movie_list:
+            return None
+        for _ in range(min(5, len(movie_list))):
+            closest_match = process.extractOne(wrong_name, movie_list)
+            if not closest_match or closest_match[1] <= 60:
+                return None
+            movie = closest_match[0]
+            files, offset, total_results = await get_search_results(chat_id=chat_id, query=movie)
+            if files:
+                return movie
+            if movie in movie_list:
+                movie_list.remove(movie)
+        return None
+    except Exception as e:
+        logger.error(f"Error in ai_spell_check: {e}")
+        return None
 
 async def advantage_spell_chok(client, message):
-    mv_id = message.id
-    search = message.text
-    chat_id = message.chat.id
-    settings = await get_settings(chat_id)
-    query = re.sub(
-        r"\b(pl(i|e)*?(s|z+|ease|se|ese|(e+)s(e)?)|((send|snd|giv(e)?|gib)(\sme)?)|movie(s)?|new|latest|br((o|u)h?)*|^h(e|a)?(l)*(o)*|mal(ayalam)?|t(h)?amil|file|that|find|und(o)*|kit(t(i|y)?)?o(w)?|thar(u)?(o)*w?|kittum(o)*|aya(k)*(um(o)*)?|full\smovie|any(one)|with\ssubtitle(s)?)",
-        "", message.text, flags=re.IGNORECASE)
-    query = query.strip() + " movie"
     try:
+        search = message.text or ""
         movies = await get_poster(search, bulk=True)
-    except:
-        k = await message.reply(script.I_CUDNT.format(message.from_user.mention))
+        if not movies:
+            google = search.replace(" ", "+")
+            button = [[
+                InlineKeyboardButton("🔍 Search Google", url=f"https://www.google.com/search?q={google}")
+            ]]
+            k = await message.reply_text(
+                text=script.I_CUDNT.format(search),
+                reply_markup=InlineKeyboardMarkup(button),
+                reply_to_message_id=message.id
+            )
+            await asyncio.sleep(60)
+            try:
+                await k.delete()
+                await message.delete()
+            except:
+                pass
+            return
+            
+        user = message.from_user.id if message.from_user else 0
+        buttons = [
+            [InlineKeyboardButton(text=movie.get('title'), callback_data=f"spol#{movie.movieID}#{user}")]
+            for movie in movies if movie.get('title')
+        ]
+        buttons.append([InlineKeyboardButton(text="ᴄʟᴏsᴇ", callback_data='close_data')])
+        d = await message.reply_text(
+            text=script.CUDNT_FND,
+            reply_markup=InlineKeyboardMarkup(buttons),
+            reply_to_message_id=message.id
+        )
         await asyncio.sleep(60)
-        await k.delete()
         try:
+            await d.delete()
             await message.delete()
         except:
             pass
-        return
-    if not movies:
-        google = search.replace(" ", "+")
-        button = [[
-            InlineKeyboardButton("ᴅᴏ ɢᴏᴏɢʟᴇ", url=f"https://www.google.com/search?q={google}")
-        ]]
-        k = await message.reply_text(text=script.I_CUDNT.format(search), reply_markup=InlineKeyboardMarkup(button))
-        await asyncio.sleep(60)
-        await k.delete()
+    except Exception as e:
+        logger.error(f"Error in advantage_spell_chok: {e}")
         try:
-            await message.delete()
+            google = (message.text or "").replace(" ", "+")
+            btn = [[InlineKeyboardButton("🔍 Search Google", url=f"https://www.google.com/search?q={google}")]]
+            await message.reply_text(
+                text=script.I_CUDNT.format(message.text or ""),
+                reply_markup=InlineKeyboardMarkup(btn),
+                reply_to_message_id=message.id
+            )
         except:
             pass
-        return
-    user = message.from_user.id if message.from_user else 0
-    buttons = [[
-        InlineKeyboardButton(text=movie.get('title'), callback_data=f"spol#{movie.movieID}#{user}")
-    ]
-        for movie in movies
-    ]
-    buttons.append(
-        [InlineKeyboardButton(text="ᴄʟᴏsᴇ", callback_data='close_data')]
-    )
-    d = await message.reply_text(text=script.CUDNT_FND.format(message.from_user.mention), reply_markup=InlineKeyboardMarkup(buttons), reply_to_message_id=message.id)
-    await asyncio.sleep(60)
-    await d.delete()
-    try:
-        await message.delete()
-    except:
-        pass
 
 
 async def manual_filters(client, message, text=False):

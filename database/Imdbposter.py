@@ -3,12 +3,8 @@ import aiohttp
 import asyncio
 from io import BytesIO
 from PIL import Image
-from info import IMAGE_FETCH
-from imdb import Cinemagoer
+from info import IMAGE_FETCH, TMDB_API_KEY
 
-
-ia = Cinemagoer()
-LONG_IMDB_DESCRIPTION = False
 
 def list_to_str(lst):
     if lst:
@@ -42,89 +38,111 @@ async def fetch_image(url, size=(720, 720)):
     return None
 
 async def get_movie_details(query, id=False, file=None):
-    try:
-        if not id:
-            query = query.strip().lower()
-            title = query
-            year = re.findall(r'[1-2]\d{3}$', query, re.IGNORECASE)
+    if not id:
+        query = (query.strip()).lower()
+        title = query
+        year = re.findall(r'[1-2]\d{3}$', query, re.IGNORECASE)
+        if year:
+            year = list_to_str(year[:1])
+            title = (query.replace(year, "")).strip()
+        elif file is not None:
+            year = re.findall(r'[1-2]\d{3}', file, re.IGNORECASE)
             if year:
-                year = list_to_str(year[:1])
-                title = query.replace(year, "").strip()
-            elif file is not None:
-                year = re.findall(r'[1-2]\d{3}', file, re.IGNORECASE)
-                if year:
-                    year = list_to_str(year[:1])
+                year = list_to_str(year[:1]) 
+        else:
+            year = None
+            
+        search_url = f"https://api.themoviedb.org/3/search/multi?api_key={TMDB_API_KEY}&query={title}"
+        if year:
+            search_url += f"&year={year}"
+            
+        async with aiohttp.ClientSession() as session:
+            async with session.get(search_url) as response:
+                if response.status != 200:
+                    return None
+                data = await response.json()
+                results = data.get("results", [])
+                
+        if not results:
+            return None
+            
+        filtered = [res for res in results if res.get('media_type') in ['movie', 'tv']]
+        if not filtered:
+            filtered = results
+            
+        tmdb_id = filtered[0].get("id")
+        media_type = filtered[0].get("media_type", "movie")
+    else:
+        query = str(query)
+        if ":" in query:
+            media_type, tmdb_id = query.split(":")
+        else:
+            media_type = "movie"
+            tmdb_id = query
+
+    details_url = f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}?api_key={TMDB_API_KEY}&append_to_response=credits"
+    async with aiohttp.ClientSession() as session:
+        async with session.get(details_url) as response:
+            if response.status != 200:
+                if media_type == "movie":
+                    details_url = f"https://api.themoviedb.org/3/tv/{tmdb_id}?api_key={TMDB_API_KEY}&append_to_response=credits"
+                    async with session.get(details_url) as tv_response:
+                        if tv_response.status != 200:
+                            return None
+                        movie = await tv_response.json()
+                        media_type = "tv"
+                else:
+                    return None
             else:
-                year = None
+                movie = await response.json()
 
-            movieid = ia.search_movie(title.lower(), results=10)
-            if not movieid:
-                return None
+    title = movie.get("title") or movie.get("name")
+    
+    release_date = movie.get("release_date") or movie.get("first_air_date") or "N/A"
+    year = release_date.split("-")[0] if release_date != "N/A" else "N/A"
+    
+    plot = movie.get("overview") or ""
+    if plot and len(plot) > 800:
+        plot = plot[0:800] + "..."
+        
+    poster_path = movie.get("poster_path")
+    poster_url = f"https://image.tmdb.org/t/p/original{poster_path}" if poster_path else None
+    
+    credits = movie.get("credits", {})
+    cast_list = [actor.get("name") for actor in credits.get("cast", [])[:5]]
+    crew_list = credits.get("crew", [])
+    director = [member.get("name") for member in crew_list if member.get("job") == "Director"]
+    writer = [member.get("name") for member in crew_list if member.get("department") == "Writing"]
+    producer = [member.get("name") for member in crew_list if member.get("job") == "Producer"]
+    
+    genres = [g.get("name") for g in movie.get("genres", [])]
 
-            if year:
-                filtered = list(filter(lambda k: str(k.get('year')) == str(year), movieid))
-                if not filtered:
-                    filtered = movieid
-            else:
-                filtered = movieid
-
-            movieid = list(filter(lambda k: k.get('kind') in ['movie', 'tv series'], filtered))
-            if not movieid:
-                movieid = filtered
-
-            movieid = movieid[0].movieID
-        else:
-            movieid = query
-
-        movie = ia.get_movie(movieid)
-        if movie.get("original air date"):
-            date = movie["original air date"]
-        elif movie.get("year"):
-            date = movie.get("year")
-        else:
-            date = "N/A"
-
-        plot = movie.get('plot')
-        if plot and len(plot) > 0:
-            plot = plot[0]
-        else:
-            plot = movie.get('plot outline')
-
-        if plot and len(plot) > 800:
-            plot = plot[:800] + "..."
-
-        poster_url = movie.get('full-size cover url')
-
-        return {
-            'title': movie.get('title'),
-            'votes': movie.get('votes'),
-            "aka": list_to_str(movie.get("akas")),
-            "seasons": movie.get("number of seasons"),
-            "box_office": movie.get('box office'),
-            'localized_title': movie.get('localized title'),
-            'kind': movie.get("kind"),
-            "imdb_id": f"tt{movie.get('imdbID')}",
-            "cast": list_to_str(movie.get("cast")),
-            "runtime": list_to_str(movie.get("runtimes")),
-            "countries": list_to_str(movie.get("countries")),
-            "certificates": list_to_str(movie.get("certificates")),
-            "languages": list_to_str(movie.get("languages")),
-            "director": list_to_str(movie.get("director")),
-            "writer": list_to_str(movie.get("writer")),
-            "producer": list_to_str(movie.get("producer")),
-            "composer": list_to_str(movie.get("composer")),
-            "cinematographer": list_to_str(movie.get("cinematographer")),
-            "music_team": list_to_str(movie.get("music department")),
-            "distributors": list_to_str(movie.get("distributors")),
-            'release_date': date,
-            'year': movie.get('year'),
-            'genres': list_to_str(movie.get("genres")),
-            'poster_url': poster_url,
-            'plot': plot,
-            'rating': str(movie.get("rating")),
-            'url': f'https://www.imdb.com/title/tt{movieid}'
-        }
-
-    except Exception as e:
-        print(f"An error occurred in get_movie_details: {e}")
-        return None
+    return {
+        'title': title,
+        'votes': movie.get('vote_count'),
+        "aka": "N/A", 
+        "seasons": movie.get("number_of_seasons", "N/A"),
+        "box_office": movie.get('revenue', "N/A"),
+        'localized_title': title,
+        'kind': media_type,
+        "imdb_id": movie.get("imdb_id", ""),
+        "cast": list_to_str(cast_list),
+        "runtime": list_to_str([movie.get("runtime")] if movie.get("runtime") else []),
+        "countries": list_to_str([c.get("name") for c in movie.get("production_countries", [])]),
+        "certificates": "N/A", 
+        "languages": list_to_str([l.get("english_name") for l in movie.get("spoken_languages", [])]),
+        "director": list_to_str(director),
+        "writer": list_to_str(writer),
+        "producer": list_to_str(producer),
+        "composer": "N/A",
+        "cinematographer": "N/A",
+        "music_team": "N/A",
+        "distributors": list_to_str([c.get("name") for c in movie.get("production_companies", [])]),
+        'release_date': release_date,
+        'year': year,
+        'genres': list_to_str(genres),
+        'poster_url': poster_url,
+        'plot': plot,
+        'rating': str(movie.get("vote_average", "")),
+        'url': f'https://www.themoviedb.org/{media_type}/{tmdb_id}'
+    }
