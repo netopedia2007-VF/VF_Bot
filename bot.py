@@ -22,7 +22,7 @@ from info import *
 from utils import temp
 from Script import script
 from plugins import web_server, check_expired_premium
-from LucyBot.Bot import Codeflix
+from LucyBot.Bot import Codeflix, User
 from LucyBot.util.keepalive import ping_server
 from LucyBot.Bot.clients import initialize_clients
 
@@ -45,6 +45,13 @@ async def Lucy_start():
     print('\n')
     print('\nInitalizing Lucy')
     await Codeflix.start()
+    try:
+        await User.start()
+        User.is_initialized = True
+        print("User client initialized successfully.")
+    except Exception as e:
+        User.is_initialized = False
+        print(f"Failed to initialize User client. Will use bot for indexing. Error: {e}")
     bot_info = await Codeflix.get_me()
     Codeflix.username = bot_info.username
     await initialize_clients()

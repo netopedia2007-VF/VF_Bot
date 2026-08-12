@@ -90,13 +90,13 @@ BOT_USERNAME = env_str("BOT_USERNAME", "VeloraMoviesBot")
 SESSION_NAME = env_str("SESSION_NAME", "infinix")
 
 # Images and media
-DEFAULT_IMAGE = "https://i.ibb.co/jvkRpVVB/photo-2026-04-17-09-49-02-7629665657931431952.jpg"
+DEFAULT_IMAGE = "https://pictr.com/images/2026/08/06/xRsLXZ.jpg"
 PICS = env_str("PICS", DEFAULT_IMAGE).split()
 NOR_IMG = env_str("NOR_IMG", DEFAULT_IMAGE)
 MELCOW_VID = env_str("MELCOW_VID", DEFAULT_IMAGE)
 SPELL_IMG = env_str("SPELL_IMG", DEFAULT_IMAGE)
 FSUB_PICS = env_str("FSUB_PICS", DEFAULT_IMAGE).split()
-SUBSCRIPTION = env_str("SUBSCRIPTION", "https://i.ibb.co/jvkRpVVB/photo-2026-04-17-09-49-02-7629665657931431952.jpg")
+SUBSCRIPTION = env_str("SUBSCRIPTION", "https://pictr.com/images/2026/08/06/xRsLXZ.jpg")
 
 # Admins, users, and channels
 ADMINS = env_id_list("ADMINS", "6123108288")

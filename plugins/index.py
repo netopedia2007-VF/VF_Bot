@@ -7,6 +7,7 @@ from info import ADMINS, INDEX_REQ_CHANNEL as LOG_CHANNEL
 from database.ia_filterdb import save_file
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from utils import temp
+from LucyBot.Bot import User
 import re
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -183,7 +184,12 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot):
         try:
             current = temp.CURRENT
             temp.CANCEL = False
-            async for message in bot.iter_messages(chat, lst_msg_id, temp.CURRENT):
+            client_to_use = User if getattr(User, "is_initialized", False) else bot
+            if getattr(User, "is_initialized", False):
+                logger.info(f"Using User String Session to index {chat}")
+            else:
+                logger.info(f"Using Bot Token to index {chat}")
+            async for message in client_to_use.iter_messages(chat, lst_msg_id, temp.CURRENT):
                 if temp.CANCEL:
                     await edit_index_status(msg, f"Successfully Cancelled!!\n\nSaved <code>{total_files}</code> files to dataBase!\nDuplicate Files Skipped: <code>{duplicate}</code>\nDeleted Messages Skipped: <code>{deleted}</code>\nNon-Media messages skipped: <code>{no_media + unsupported}</code>(Unsupported Media - `{unsupported}` )\nErrors Occurred: <code>{errors}</code>")
                     break

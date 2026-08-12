@@ -85,5 +85,44 @@ class CodeflixBot(Client):
       
 Codeflix = CodeflixBot()
 
+class UserScraperBot(Client):
+    def __init__(self):
+        super().__init__(
+            name="UserScraper",
+            session_string=SESSION,
+            api_id=API_ID,
+            api_hash=API_HASH,
+            plugins=None,
+            no_updates=True,
+        )
+        
+    async def iter_messages(
+        self,
+        chat_id: Union[int, str],
+        limit: int,
+        offset: int = 0,
+    ) -> Optional[AsyncGenerator["types.Message", None]]:
+        current = offset
+        while True:
+            batch_size = min(200, limit - current + 1)
+            if batch_size <= 0:
+                return
+            while True:
+                try:
+                    messages = await self.get_messages(chat_id, list(range(current, current + batch_size)))
+                    break
+                except FloodWait as e:
+                    wait_time = getattr(e, "value", getattr(e, "x", 0)) + 1
+                    logging.warning("User FloodWait while fetching messages. Sleeping for %s seconds.", wait_time)
+                    await asyncio.sleep(wait_time)
+                except Exception as e:
+                    logging.error(f"Error fetching messages in User Client: {e}")
+                    raise
+            for message in messages:
+                yield message
+                current += 1
+
+User = UserScraperBot()
+
 multi_clients = {}
 work_loads = {}
