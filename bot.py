@@ -48,7 +48,10 @@ async def Lucy_start():
     try:
         await User.start()
         User.is_initialized = True
-        print("User client initialized successfully.")
+        print("User client initialized successfully. Caching peers...")
+        async for _ in User.get_dialogs():
+            pass
+        print("User peer database populated.")
     except Exception as e:
         User.is_initialized = False
         print(f"Failed to initialize User client. Will use bot for indexing. Error: {e}")
