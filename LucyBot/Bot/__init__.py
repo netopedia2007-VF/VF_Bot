@@ -13,7 +13,7 @@ logging.getLogger("aiohttp").setLevel(logging.ERROR)
 logging.getLogger("aiohttp.web").setLevel(logging.ERROR)
 
 from pyrogram import Client
-from pyrogram.errors import FloodWait
+from pyrogram.errors import FloodWait, ChannelPrivate, PeerIdInvalid
 from database.ia_filterdb import Media
 from info import *
 from utils import temp
@@ -96,25 +96,43 @@ class UserScraperBot(Client):
             no_updates=True,
         )
         
+    async def force_resolve(self, chat_id: Union[int, str]):
+        try:
+            return await self.resolve_peer(chat_id)
+        except PeerIdInvalid:
+            pass
+        logging.info("Channel not in dialogs. Fetching dialogs...")
+        async for _ in self.get_dialogs():
+            pass
+        return await self.resolve_peer(chat_id)
+
     async def iter_messages(
         self,
         chat_id: Union[int, str],
         limit: int,
         offset: int = 0,
     ) -> Optional[AsyncGenerator["types.Message", None]]:
+        
+        logging.info("Forcing peer resolution before iteration...")
+        peer = await self.force_resolve(chat_id)
+        
         current = offset
         while True:
-            batch_size = min(200, limit - current + 1)
+            batch_size = min(100, limit - current + 1)
             if batch_size <= 0:
                 return
             while True:
                 try:
-                    messages = await self.get_messages(chat_id, list(range(current, current + batch_size)))
+                    messages = await self.get_messages(peer, list(range(current, current + batch_size)))
                     break
                 except FloodWait as e:
-                    wait_time = getattr(e, "value", getattr(e, "x", 0)) + 1
+                    wait_time = getattr(e, "value", getattr(e, "x", 0)) + 2
                     logging.warning("User FloodWait while fetching messages. Sleeping for %s seconds.", wait_time)
                     await asyncio.sleep(wait_time)
+                except ChannelPrivate:
+                    logging.warning("Hit ChannelPrivate. Forcing peer re-resolution...")
+                    peer = await self.force_resolve(chat_id)
+                    await asyncio.sleep(2)
                 except Exception as e:
                     logging.error(f"Error fetching messages in User Client: {e}")
                     raise

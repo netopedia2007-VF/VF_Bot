@@ -82,7 +82,7 @@ def build_url():
 
 
 # Core bot credentials
-SESSION = env_str("SESSION", "BQIu-tsAxX0_UZOQWBlZoyzlDyEY4REo9DfUh1dRuL9-pC5wlCrYUx-UXtLfH4LfoBP0Q4aeEHF7Iyajvc9aiSp-6M-y0Di1XvhiipOhsYtegyp9wmICpqBHz53T2MQEhjswXJz8DW-DOR9pWAXJhPDztc7HVS4wnDe34AjLR8ZxrOU7FPx1nxmQGwiOiOxdWPVdU-Q8L5ga2POwBW5HAF8hZTPeGyuJ5qclyaKaugbSTRhHcPCEzPQmOKbz0kgezk2TQ4OTmBFxPVfGCK7zsaQcE_8Wm4E34CkGST1j07Y2N6kTpWgJ3RVjZj-q0DU_RDM2Nlt5meCrjBjh7VLKxUaKrb75OgAAAAHzTRFmAA")
+SESSION = env_str("SESSION", "BQIu-tsAfQCd7Iw_e4v1WIUSivB_E2yNDVMOev0ySEZqtbtPxRYki9BytbZAyigmaGNcxV5RYAnbiIalpPgXsgfc8C4i8gSlTli5k_25p3J7JbyrOWRxs1NeMSYyIp09JSi94Q3uj2VeLWZNQRacPtHe-Soigj5SE65JKLczD2FAmrIF9YEsRs572UVgjPYcvp2pIKo-FBkp8HKKzuDIMWnCb9iqHiIFfQNzDkmYUuDxQ-mvrc8DWJeoGUwCUUO9WOZTT8_Go4DywbAhFWPwCg8qLI-pZMEqJiPdMfDiCPNu_dS4gwjsOulpozfVKiQ_rfR7VQ-rk5G_HgWeksCRAGYZcMX_7AAAAAFrMhFWAA")
 API_ID = env_int("API_ID", 36633307)
 API_HASH = env_str("API_HASH", "a309e978fc781390093bdc509b289022")
 BOT_TOKEN = env_str("BOT_TOKEN", "8790485777:AAExBk4hiRZEkPSP7XS7rhnVsxWs1UPO8X0")
@@ -99,7 +99,7 @@ FSUB_PICS = env_str("FSUB_PICS", DEFAULT_IMAGE).split()
 SUBSCRIPTION = env_str("SUBSCRIPTION", "https://pictr.com/images/2026/08/06/xRsLXZ.jpg")
 
 # Admins, users, and channels
-ADMINS = env_id_list("ADMINS", "6123108288")
+ADMINS = env_id_list("ADMINS", "6093410646")
 auth_users = env_id_list("AUTH_USERS")
 AUTH_USERS = auth_users + ADMINS if auth_users else []
 PREMIUM_USER = env_id_list("PREMIUM_USER")
