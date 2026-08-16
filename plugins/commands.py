@@ -16,7 +16,7 @@ from database.config_db import mdb
 from pyrogram import Client, filters, enums
 from pyrogram.errors import FloodWait
 from pyrogram.types import *
-from database.ia_filterdb import Media, Media2, get_file_details, unpack_new_file_id, get_bad_files
+from database.ia_filterdb import Media, Media2, get_file_details, unpack_new_file_id, get_bad_files, get_sendable_file_id
 from database.users_chats_db import db, delete_all_msg
 from info import *
 from utils import *
@@ -492,7 +492,7 @@ async def start(client, message):
 
             msg = await client.send_cached_media(
                 chat_id=message.from_user.id,
-                file_id=file_id,
+                file_id=get_sendable_file_id(files1),
                 caption=f_caption,
                 protect_content=True if pre == 'filep' else False,
                 reply_markup=InlineKeyboardMarkup(btn)
@@ -648,7 +648,7 @@ async def start(client, message):
         ]
     msg = await client.send_cached_media(
         chat_id=message.from_user.id,
-        file_id=file_id,
+        file_id=get_sendable_file_id(files),
         caption=f_caption,
         protect_content=True if pre == 'filep' else False,
         reply_markup=InlineKeyboardMarkup(btn)

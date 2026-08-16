@@ -21,7 +21,7 @@ from utils import *
 from fuzzywuzzy import process
 from database.users_chats_db import db
 from database.config_db import mdb
-from database.ia_filterdb import Media, Media2, get_file_details, get_search_results, get_bad_files
+from database.ia_filterdb import Media, Media2, get_file_details, get_search_results, get_bad_files, unpack_new_file_id, get_sendable_file_id
 from database.filters_mdb import (
     del_all,
     find_filter,
@@ -1627,9 +1627,14 @@ async def cb_handler(client: Client, query: CallbackQuery):
             user_id = query.from_user.id
             username =  query.from_user.mention 
 
+            files_ = await get_file_details(file_id)
+            if not files_:
+                return await query.answer('File not found in database.', show_alert=True)
+            files1 = files_[0]
+
             log_msg = await client.send_cached_media(
                 chat_id=LOG_CHANNEL,
-                file_id=file_id,
+                file_id=get_sendable_file_id(files1),
             )
             fileName = {quote_plus(get_name(log_msg))}
             lazy_stream = f"{URL}watch/{str(log_msg.id)}/{quote_plus(get_name(log_msg))}?hash={get_hash(log_msg)}"

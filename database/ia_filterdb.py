@@ -39,6 +39,7 @@ class Media(Document):
     file_type = fields.StrField(allow_none=True)
     mime_type = fields.StrField(allow_none=True)
     caption = fields.StrField(allow_none=True)
+    raw_file_id = fields.StrField(allow_none=True)  # Original Telegram file_id for send_cached_media
 
     class Meta:
         indexes = ('$file_name', )
@@ -53,6 +54,7 @@ class Media2(Document):
     file_type = fields.StrField(allow_none=True)
     mime_type = fields.StrField(allow_none=True)
     caption = fields.StrField(allow_none=True)
+    raw_file_id = fields.StrField(allow_none=True)  # Original Telegram file_id for send_cached_media
 
     class Meta:
         indexes = ('$file_name', )
@@ -71,7 +73,8 @@ async def choose_mediaDB():
 async def save_file(bot, media):
   """Save file in database"""
   global saveMedia
-  file_id, file_ref = unpack_new_file_id(media.file_id)
+  raw_file_id = media.file_id  # Preserve original Telegram file_id for send_cached_media
+  file_id, file_ref = unpack_new_file_id(raw_file_id)
   file_name = re.sub(r"(_|\-|\.|\+)", " ", str(media.file_name))
   try:
     if saveMedia == Media2: 
@@ -86,6 +89,7 @@ async def save_file(bot, media):
         file_type=media.file_type,
         mime_type=media.mime_type,
         caption=media.caption.html if media.caption else None,
+        raw_file_id=raw_file_id,
     )
   except ValidationError:
     logger.exception('Error occurred while saving file in database')
@@ -94,7 +98,13 @@ async def save_file(bot, media):
     try:
       await file.commit()
     except DuplicateKeyError:
-      logger.warning(f'{getattr(media, "file_name", "NO_FILE")} is already saved in database')   
+      logger.warning(f'{getattr(media, "file_name", "NO_FILE")} is already saved in database')
+      # Patch existing record with raw_file_id so re-indexing fixes broken files
+      existing = await saveMedia.find_one({'file_id': file_id})
+      if existing and not getattr(existing, 'raw_file_id', None):
+          existing.raw_file_id = raw_file_id
+          await existing.commit()
+          logger.info(f'Updated existing record {file_name} with raw_file_id')
       return False, 0
     else:
         logger.info(f'{getattr(media, "file_name", "NO_FILE")} is saved to database')
@@ -208,6 +218,13 @@ async def get_bad_files(query, file_type=None, filter=False):
     total_results = len(files)
 
     return files, total_results
+
+def get_sendable_file_id(file_doc):
+    """Return the best file_id to use with send_cached_media.
+    New files have raw_file_id (full Telegram file_id). Old files only have the
+    compact packed file_id which may not work — fall back to it anyway."""
+    return getattr(file_doc, 'raw_file_id', None) or file_doc.file_id
+
 
 async def get_file_details(query):
     filter = {'file_id': query}
