@@ -16,7 +16,6 @@ from datetime import datetime, date, time, timedelta
 import string
 from typing import List
 from database.users_chats_db import db
-from database.ia_filterdb import get_sendable_file_id
 from bs4 import BeautifulSoup
 import requests
 import aiohttp
@@ -824,9 +823,11 @@ async def send_all(bot, userid, files, ident, chat_id, user_name, query):
                             f_caption = f_caption
                     if f_caption is None:
                         f_caption = f"{title}"
+                    raw_id = getattr(file, 'raw_file_id', None)
+                    sendable_id = raw_id if raw_id else file.file_id
                     await bot.send_cached_media(
                         chat_id=userid,
-                        file_id=get_sendable_file_id(file),
+                        file_id=sendable_id,
                         caption=f_caption,
                         protect_content=True if ident == "filep" else False,
                         reply_markup=InlineKeyboardMarkup(
