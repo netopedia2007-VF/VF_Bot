@@ -97,13 +97,21 @@ class UserScraperBot(Client):
         )
         
     async def force_resolve(self, chat_id: Union[int, str]):
+        """Force Pyrogram to load the channel's access_hash into its peer cache."""
         try:
-            return await self.resolve_peer(chat_id)
+            peer = await self.resolve_peer(chat_id)
+            if getattr(peer, "access_hash", 0) != 0:
+                return peer
         except PeerIdInvalid:
             pass
-        logging.info("Channel not in dialogs. Fetching dialogs...")
-        async for _ in self.get_dialogs():
-            pass
+        # access_hash missing — force a full channel fetch which populates the cache
+        logging.info("Peer cache miss or zero access_hash. Fetching channel directly...")
+        try:
+            await self.get_chat(chat_id)
+        except Exception as e:
+            logging.error(f"get_chat failed: {e}. Falling back to get_dialogs scan...")
+            async for _ in self.get_dialogs():
+                pass
         return await self.resolve_peer(chat_id)
 
     async def iter_messages(
@@ -114,36 +122,74 @@ class UserScraperBot(Client):
     ) -> Optional[AsyncGenerator["types.Message", None]]:
         
         logging.info("Forcing peer resolution before iteration...")
-        await self.force_resolve(chat_id)
-        
-        current = offset
+        peer = await self.force_resolve(chat_id)
+        logging.info(f"Peer resolved: {peer}")
+
+        # Walk history forward using offset_id pagination (works on pyrofork 2.3.45)
+        # get_chat_history returns messages newest→oldest, so we walk backward from
+        # a high offset_id and stop when message.id < offset.
+        # To index forward from `offset`, we start at offset_id=0 (end of history)
+        # and collect everything, OR we walk from limit downward if offset > 1.
+        #
+        # Simplest correct approach: use get_chat_history from limit downward.
+        # offset_id = limit+1 means "give me msgs before ID limit+1" = up to `limit`.
+        # We stop when we reach a message with id < offset.
+
+        consecutive_private = 0
+        offset_id = limit + 1  # fetch messages with id <= limit
+
         while True:
-            batch_size = min(100, limit - current + 1)
-            if batch_size <= 0:
-                return
-            
-            while True:
-                try:
-                    messages = await self.get_messages(chat_id, list(range(current, current + batch_size)))
-                    break
-                except FloodWait as e:
-                    wait_time = getattr(e, "value", getattr(e, "x", 0)) + 2
-                    logging.warning("User FloodWait while fetching messages. Sleeping for %s seconds.", wait_time)
-                    await asyncio.sleep(wait_time)
-                except ChannelPrivate:
-                    logging.warning("Hit ChannelPrivate. Likely soft-flood limit. Backing off for 10 seconds...")
-                    await self.force_resolve(chat_id)
-                    await asyncio.sleep(10)
-                except Exception as e:
-                    logging.error(f"Error fetching messages in User Client: {e}")
-                    raise
-                    
-            for message in messages:
-                yield message
-                current += 1
+            try:
+                batch = []
+                async for msg in self.get_chat_history(chat_id, limit=200, offset_id=offset_id):
+                    batch.append(msg)
+                    if msg.id <= offset:
+                        break
+
+                if not batch:
+                    return
+
+                consecutive_private = 0
+
+                for message in batch:
+                    if message.id < offset:
+                        return  # gone past our start, done
+                    yield message
                 
-            # MANDATORY SLEEP BETWEEN CHUNKS TO AVOID SOFT-FLOOD (CHANNEL_PRIVATE)
-            await asyncio.sleep(2.0)
+                # Next page: start before the oldest message we just got
+                offset_id = batch[-1].id
+                if offset_id <= offset:
+                    return  # fully iterated
+
+                # Pace ourselves: 3-4s between batches as recommended by Mira AI
+                await asyncio.sleep(3.0)
+
+            except FloodWait as e:
+                # Honor Telegram's exact wait time
+                wait_time = getattr(e, "value", getattr(e, "x", 0)) + 5
+                logging.warning("FloodWait: sleeping for %s seconds as instructed by Telegram.", wait_time)
+                await asyncio.sleep(wait_time)
+
+            except ChannelPrivate:
+                consecutive_private += 1
+                if consecutive_private >= 3:
+                    logging.warning(
+                        "Hit CHANNEL_PRIVATE %d times in a row. Hard throttle detected! "
+                        "Backing off for 60 seconds and re-resolving peer...", consecutive_private
+                    )
+                    await asyncio.sleep(60)
+                    peer = await self.force_resolve(chat_id)
+                    logging.info(f"Re-resolved peer after hard backoff: {peer}")
+                    consecutive_private = 0
+                else:
+                    logging.warning(
+                        "Hit CHANNEL_PRIVATE (%d/3). Soft-flood. Backing off 15s...", consecutive_private
+                    )
+                    await asyncio.sleep(15)
+
+            except Exception as e:
+                logging.error(f"Unexpected error in User Client iter_messages: {e}")
+                raise
 
 User = UserScraperBot()
 
