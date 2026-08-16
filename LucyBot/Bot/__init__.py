@@ -118,31 +118,32 @@ class UserScraperBot(Client):
         
         current = offset
         while True:
-            if current > limit:
-                break
-            try:
-                # Use get_chat_history to fetch sequentially without hitting GetMessages soft-flood limits
-                async for message in self.get_chat_history(chat_id, reverse=True, offset_id=current - 1):
-                    if message.id > limit:
-                        return
-                    if message.id < current:
-                        continue
-                    yield message
-                    current = message.id + 1
-                
-                # If the loop exhausts naturally without hitting limit, we are done
+            batch_size = min(100, limit - current + 1)
+            if batch_size <= 0:
                 return
-            except FloodWait as e:
-                wait_time = getattr(e, "value", getattr(e, "x", 0)) + 2
-                logging.warning("User FloodWait in history. Sleeping for %s seconds.", wait_time)
-                await asyncio.sleep(wait_time)
-            except ChannelPrivate:
-                logging.warning("Hit ChannelPrivate. Forcing peer re-resolution...")
-                await self.force_resolve(chat_id)
-                await asyncio.sleep(2)
-            except Exception as e:
-                logging.error(f"Error fetching messages in User Client: {e}")
-                raise
+            
+            while True:
+                try:
+                    messages = await self.get_messages(chat_id, list(range(current, current + batch_size)))
+                    break
+                except FloodWait as e:
+                    wait_time = getattr(e, "value", getattr(e, "x", 0)) + 2
+                    logging.warning("User FloodWait while fetching messages. Sleeping for %s seconds.", wait_time)
+                    await asyncio.sleep(wait_time)
+                except ChannelPrivate:
+                    logging.warning("Hit ChannelPrivate. Likely soft-flood limit. Backing off for 10 seconds...")
+                    await self.force_resolve(chat_id)
+                    await asyncio.sleep(10)
+                except Exception as e:
+                    logging.error(f"Error fetching messages in User Client: {e}")
+                    raise
+                    
+            for message in messages:
+                yield message
+                current += 1
+                
+            # MANDATORY SLEEP BETWEEN CHUNKS TO AVOID SOFT-FLOOD (CHANNEL_PRIVATE)
+            await asyncio.sleep(2.0)
 
 User = UserScraperBot()
 
