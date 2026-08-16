@@ -114,7 +114,7 @@ class UserScraperBot(Client):
     ) -> Optional[AsyncGenerator["types.Message", None]]:
         
         logging.info("Forcing peer resolution before iteration...")
-        peer = await self.force_resolve(chat_id)
+        await self.force_resolve(chat_id)
         
         current = offset
         while True:
@@ -123,7 +123,7 @@ class UserScraperBot(Client):
                 return
             while True:
                 try:
-                    messages = await self.get_messages(peer, list(range(current, current + batch_size)))
+                    messages = await self.get_messages(chat_id, list(range(current, current + batch_size)))
                     break
                 except FloodWait as e:
                     wait_time = getattr(e, "value", getattr(e, "x", 0)) + 2
@@ -131,7 +131,7 @@ class UserScraperBot(Client):
                     await asyncio.sleep(wait_time)
                 except ChannelPrivate:
                     logging.warning("Hit ChannelPrivate. Forcing peer re-resolution...")
-                    peer = await self.force_resolve(chat_id)
+                    await self.force_resolve(chat_id)
                     await asyncio.sleep(2)
                 except Exception as e:
                     logging.error(f"Error fetching messages in User Client: {e}")
