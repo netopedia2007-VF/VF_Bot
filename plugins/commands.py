@@ -646,13 +646,19 @@ async def start(client, message):
         btn = [
             [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=MOVIE_UPDATE_CHANNEL_LNK)]
         ]
-    msg = await client.send_cached_media(
-        chat_id=message.from_user.id,
-        file_id=get_sendable_file_id(files),
-        caption=f_caption,
-        protect_content=True if pre == 'filep' else False,
-        reply_markup=InlineKeyboardMarkup(btn)
-    )
+    try:
+        sendable_id = get_sendable_file_id(files)
+        logger.info(f"Sending file: {files.file_name} | compact={files.file_id} | sendable={sendable_id[:40]}...")
+        msg = await client.send_cached_media(
+            chat_id=message.from_user.id,
+            file_id=sendable_id,
+            caption=f_caption,
+            protect_content=True if pre == 'filep' else False,
+            reply_markup=InlineKeyboardMarkup(btn)
+        )
+    except Exception as e:
+        logger.exception(f"send_cached_media FAILED for {files.file_name}: {e}")
+        return await message.reply_text(f"<b>Failed to send file.</b>\n<code>{e}</code>")
     btn = [[
             InlineKeyboardButton("❗ ɢᴇᴛ ꜰɪʟᴇ ᴀɢᴀɪɴ ❗", callback_data=f'delfile#{file_id}')
         ]]
