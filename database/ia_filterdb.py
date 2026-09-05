@@ -220,10 +220,33 @@ async def get_bad_files(query, file_type=None, filter=False):
     return files, total_results
 
 def get_sendable_file_id(file_doc):
-    """Return the best file_id to use with send_cached_media.
-    New files have raw_file_id (full Telegram file_id). Old files only have the
-    compact packed file_id which may not work — fall back to it anyway."""
-    return getattr(file_doc, 'raw_file_id', None) or file_doc.file_id
+    """Reconstruct a complete Pyrogram file_id with file_reference embedded.
+
+    The DB stores two fields:
+      - file_id  : compact form (no file_reference) used as MongoDB _id
+      - file_ref : base64-encoded file_reference bytes
+
+    send_cached_media needs the file_reference for files the bot hasn't cached.
+    We inject it back using FileId.decode + FileId.encode.
+    Falls back to the compact file_id if anything goes wrong (works for old files).
+    """
+    # Prefer raw_file_id if it was stored (new indexing after code update)
+    raw = getattr(file_doc, 'raw_file_id', None)
+    if raw:
+        return raw
+
+    # Reconstruct from compact file_id + file_ref
+    file_ref = getattr(file_doc, 'file_ref', None)
+    if file_ref:
+        try:
+            decoded = FileId.decode(file_doc.file_id)
+            decoded.file_reference = base64.urlsafe_b64decode(file_ref + '==')
+            return decoded.encode()
+        except Exception:
+            pass
+
+    # Fallback: compact file_id (works for old bot-indexed files)
+    return file_doc.file_id
 
 
 async def get_file_details(query):
