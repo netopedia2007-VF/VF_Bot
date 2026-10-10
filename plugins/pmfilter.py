@@ -1632,10 +1632,17 @@ async def cb_handler(client: Client, query: CallbackQuery):
                 return await query.answer('File not found in database.', show_alert=True)
             files1 = files_[0]
 
-            log_msg = await client.send_cached_media(
-                chat_id=LOG_CHANNEL,
-                file_id=get_sendable_file_id(files1),
-            )
+            try:
+                log_msg = await client.send_cached_media(
+                    chat_id=LOG_CHANNEL,
+                    file_id=get_sendable_file_id(files1),
+                )
+            except Exception as e:
+                logger.warning(f"Stream: send_cached_media FAILED with sendable_id for {files1.file_name}: {e}")
+                log_msg = await client.send_cached_media(
+                    chat_id=LOG_CHANNEL,
+                    file_id=files1.file_id,
+                )
             fileName = {quote_plus(get_name(log_msg))}
             lazy_stream = f"{URL}watch/{str(log_msg.id)}/{quote_plus(get_name(log_msg))}?hash={get_hash(log_msg)}"
             lazy_download = f"{URL}{str(log_msg.id)}/{quote_plus(get_name(log_msg))}?hash={get_hash(log_msg)}"

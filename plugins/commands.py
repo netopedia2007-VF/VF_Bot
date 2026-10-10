@@ -490,13 +490,27 @@ async def start(client, message):
                     [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=MOVIE_UPDATE_CHANNEL_LNK)]
                 ]
 
-            msg = await client.send_cached_media(
-                chat_id=message.from_user.id,
-                file_id=get_sendable_file_id(files1),
-                caption=f_caption,
-                protect_content=True if pre == 'filep' else False,
-                reply_markup=InlineKeyboardMarkup(btn)
-            )
+            try:
+                msg = await client.send_cached_media(
+                    chat_id=message.from_user.id,
+                    file_id=get_sendable_file_id(files1),
+                    caption=f_caption,
+                    protect_content=True if pre == 'filep' else False,
+                    reply_markup=InlineKeyboardMarkup(btn)
+                )
+            except Exception as e:
+                logger.warning(f"send_cached_media FAILED with sendable_id for {files1.file_name}: {e}")
+                try:
+                    msg = await client.send_cached_media(
+                        chat_id=message.from_user.id,
+                        file_id=files1.file_id,
+                        caption=f_caption,
+                        protect_content=True if pre == 'filep' else False,
+                        reply_markup=InlineKeyboardMarkup(btn)
+                    )
+                except Exception as e2:
+                    logger.exception(f"send_cached_media FAILED (both attempts) for {files1.file_name}: {e2}")
+                    continue
             filesarr.append(msg)
         k = await client.send_message(chat_id=message.from_user.id, text=f"<b><u>❗️❗️❗️IMPORTANT❗️️❗️❗️</u></b>\n\nᴛʜɪꜱ ᴍᴏᴠɪᴇ ꜰɪʟᴇ/ᴠɪᴅᴇᴏ ᴡɪʟʟ ʙᴇ ᴅᴇʟᴇᴛᴇᴅ ɪɴ <b><u><code>{get_time(DELETE_TIME)}</code></u> 🫥 <i></b>(ᴅᴜᴇ ᴛᴏ ᴄᴏᴘʏʀɪɢʜᴛ ɪꜱꜱᴜᴇꜱ)</i>.\n\n<b><i>ᴘʟᴇᴀꜱᴇ ꜰᴏʀᴡᴀʀᴅ ᴛʜɪꜱ ꜰɪʟᴇ ᴛᴏ ꜱᴏᴍᴇᴡʜᴇʀᴇ ᴇʟꜱᴇ ᴀɴᴅ ꜱᴛᴀʀᴛ ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ ᴛʜᴇʀᴇ</i></b>")
         await asyncio.sleep(DELETE_TIME)
@@ -657,8 +671,20 @@ async def start(client, message):
             reply_markup=InlineKeyboardMarkup(btn)
         )
     except Exception as e:
-        logger.exception(f"send_cached_media FAILED for {files.file_name}: {e}")
-        return await message.reply_text(f"<b>Failed to send file.</b>\n<code>{e}</code>")
+        logger.warning(f"send_cached_media FAILED with sendable_id for {files.file_name}: {e}")
+        # Fallback: try compact file_id (works if bot has cached the file before)
+        try:
+            logger.info(f"Retrying with compact file_id: {files.file_id[:40]}...")
+            msg = await client.send_cached_media(
+                chat_id=message.from_user.id,
+                file_id=files.file_id,
+                caption=f_caption,
+                protect_content=True if pre == 'filep' else False,
+                reply_markup=InlineKeyboardMarkup(btn)
+            )
+        except Exception as e2:
+            logger.exception(f"send_cached_media FAILED (both attempts) for {files.file_name}: {e2}")
+            return await message.reply_text(f"<b>Failed to send file. This file may need to be re-indexed.</b>\n<code>{e2}</code>")
     btn = [[
             InlineKeyboardButton("❗ ɢᴇᴛ ꜰɪʟᴇ ᴀɢᴀɪɴ ❗", callback_data=f'delfile#{file_id}')
         ]]

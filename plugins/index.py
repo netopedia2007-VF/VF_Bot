@@ -214,6 +214,17 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot):
                 if not media:
                     unsupported += 1
                     continue
+                # When using User client, file_id is session-specific and won't work
+                # with the bot's send_cached_media. Re-fetch via bot to get bot-compatible file_id.
+                if client_to_use is not bot:
+                    try:
+                        bot_msg = await bot.get_messages(chat, message.id)
+                        if bot_msg and not bot_msg.empty and bot_msg.media:
+                            bot_media = getattr(bot_msg, bot_msg.media.value, None)
+                            if bot_media:
+                                media = bot_media
+                    except Exception as e:
+                        logger.warning(f"Could not re-fetch msg {message.id} via bot, using User file_id: {e}")
                 media.file_type = message.media.value
                 media.caption = message.caption
                 aynav, vnay = await save_file_with_flood_wait(bot, media)
