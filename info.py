@@ -87,7 +87,7 @@ API_ID = env_int("API_ID", 36633307)
 API_HASH = env_str("API_HASH", "a309e978fc781390093bdc509b289022")
 BOT_TOKEN = env_str("BOT_TOKEN", "8790485777:AAExBk4hiRZEkPSP7XS7rhnVsxWs1UPO8X0")
 BOT_USERNAME = env_str("BOT_USERNAME", "VeloraMoviesBot")
-SESSION_NAME = env_str("SESSION_NAME", "infinix")
+SESSION_NAME = env_str("SESSION_NAME", "VeloraFilms")
 
 # Images and media
 DEFAULT_IMAGE = "https://pictr.com/images/2026/08/06/xRsLXZ.jpg"

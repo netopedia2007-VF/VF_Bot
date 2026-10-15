@@ -30,6 +30,129 @@ BTN_URL_REGEX = re.compile(
     r"(\[([^\[]+?)\]\((buttonurl|buttonalert):(?:/{0,2})(.+?)(:same)?\))"
 )
 
+# --- Caption metadata extraction helpers ---
+
+QUALITY_PATTERNS = [
+    r'\b(2160[pP])\b', r'\b(4[kK])\b', r'\b(1440[pP])\b',
+    r'\b(1080[pP])\b', r'\b(720[pP])\b', r'\b(480[pP])\b',
+    r'\b(360[pP])\b', r'\b(240[pP])\b',
+    r'\b(HDRip)\b', r'\b(WEB-?DL)\b', r'\b(WEBRip)\b',
+    r'\b(BluRay)\b', r'\b(DVDRip)\b', r'\b(HDTV)\b',
+    r'\b(HDCam)\b', r'\b(PreDVD)\b',
+    r'\b(HEVC)\b', r'\b(x265)\b', r'\b(x264)\b', r'\b(10bit)\b',
+]
+
+AUDIO_LANGUAGES = [
+    "Hindi", "English", "Tamil", "Telugu", "Malayalam", "Kannada",
+    "Bengali", "Bangla", "Marathi", "Punjabi", "Gujarati", "Gujrati",
+    "Korean", "Japanese", "Spanish", "French", "German", "Chinese",
+    "Arabic", "Portuguese", "Russian", "Urdu", "Odia", "Assamese",
+    "Bhojpuri",
+]
+
+SUBTITLE_LANGUAGES = [
+    "Hindi", "English", "Tamil", "Telugu", "Malayalam", "Kannada",
+    "Bengali", "Korean", "Japanese", "Spanish", "French", "German",
+    "Chinese", "Arabic", "Portuguese", "Russian",
+]
+
+
+def extract_quality(text):
+    """Extract video quality from file name / caption text."""
+    if not text:
+        return "Unknown"
+    for pattern in QUALITY_PATTERNS:
+        m = re.search(pattern, text, re.IGNORECASE)
+        if m:
+            return m.group(1)
+    return "Unknown"
+
+
+def extract_audio(text):
+    """Extract audio languages from file name / caption text."""
+    if not text:
+        return "Unknown"
+    found = []
+    text_lower = text.lower()
+    for lang in AUDIO_LANGUAGES:
+        if re.search(r'\b' + re.escape(lang.lower()) + r'\b', text_lower):
+            found.append(lang)
+    # Common abbreviation fallbacks
+    if "hin" in text_lower and "Hindi" not in found:
+        found.append("Hindi")
+    if "eng" in text_lower and "English" not in found:
+        found.append("English")
+    if "kor" in text_lower and "Korean" not in found:
+        found.append("Korean")
+    if "tam" in text_lower and "Tamil" not in found:
+        found.append("Tamil")
+    if "tel" in text_lower and "Telugu" not in found:
+        found.append("Telugu")
+    if not found:
+        if "dual" in text_lower:
+            found.append("Dual Audio")
+        elif "multi" in text_lower:
+            found.append("Multi Audio")
+    return ", ".join(found) if found else "Unknown"
+
+
+def extract_subtitle(text):
+    """Extract available subtitle languages from file name / caption text."""
+    if not text:
+        return "Not Available"
+    found = []
+    text_lower = text.lower()
+    # Check for explicit subtitle markers
+    sub_section = ""
+    sub_match = re.search(r'(?:sub(?:title)?s?\s*[:\-]?\s*)(.+?)(?:\||$)', text_lower)
+    if sub_match:
+        sub_section = sub_match.group(1)
+    # Check for ESub / ESubs marker (means English subtitles)
+    if re.search(r'\besubs?\b', text_lower):
+        found.append("English")
+    # If we found a subtitle section, extract languages from it
+    if sub_section:
+        for lang in SUBTITLE_LANGUAGES:
+            if lang.lower() in sub_section and lang not in found:
+                found.append(lang)
+    # If no specific subtitle section found, infer from general text
+    if not found:
+        if re.search(r'\besubs?\b', text_lower):
+            found.append("English")
+        elif re.search(r'\bsubs?\b', text_lower) or re.search(r'\bsubtitle\b', text_lower):
+            # Generic subtitle mention, check for languages in the text
+            for lang in SUBTITLE_LANGUAGES:
+                if re.search(r'\b' + re.escape(lang.lower()) + r'\b', text_lower) and lang not in found:
+                    found.append(lang)
+            if not found:
+                found.append("English")
+    return ", ".join(found) if found else "Not Available"
+
+
+def format_caption(caption_template, file_name, file_size, file_caption):
+    """Format caption template with metadata extracted from file name/caption."""
+    combined_text = f"{file_name or ''} {file_caption or ''}"
+    quality = extract_quality(combined_text)
+    audio = extract_audio(combined_text)
+    subtitle = extract_subtitle(combined_text)
+    try:
+        return caption_template.format(
+            file_name=file_name or '',
+            file_size=file_size or '',
+            file_caption=file_caption or '',
+            quality=quality,
+            audio=audio,
+            subtitle=subtitle,
+        )
+    except KeyError:
+        # Fallback: template doesn't use new variables, use old format
+        return caption_template.format(
+            file_name=file_name or '',
+            file_size=file_size or '',
+            file_caption=file_caption or '',
+        )
+
+
 
 TOKENS = {}
 VERIFIED = {}
@@ -815,9 +938,10 @@ async def send_all(bot, userid, files, ident, chat_id, user_name, query):
                     size = get_size(file.file_size)
                     if CUSTOM_FILE_CAPTION:
                         try:
-                            f_caption = CUSTOM_FILE_CAPTION.format(file_name='' if title is None else title,
-                                                                    file_size='' if size is None else size,
-                                                                    file_caption='' if f_caption is None else f_caption)
+                            f_caption = format_caption(CUSTOM_FILE_CAPTION,
+                                                       '' if title is None else title,
+                                                       '' if size is None else size,
+                                                       '' if f_caption is None else f_caption)
                         except Exception as e:
                             print(e)
                             f_caption = f_caption
@@ -853,9 +977,9 @@ async def get_cap(settings, remaining_seconds, files, query, total_results, sear
         IMDB_CAP = temp.IMDB_CAP.get(query.from_user.id)
         if IMDB_CAP:
             cap = IMDB_CAP
-            cap+="\n\n<b>📚 <u>Your Requested Files</u> 👇\n</b>"
-            for file in files:
-                cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>📁 [{get_size(file.file_size)}] {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
+            cap+="\n\n<b>📚 <u>𝗬𝗼𝘂𝗿 𝗥𝗲𝗾𝘂𝗲𝘀𝘁𝗲𝗱 𝗙𝗶𝗹𝗲𝘀</u> 👇\n</b>"
+            for i, file in enumerate(files, 1):
+                cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>{i}. [{get_size(file.file_size)}] {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
         else:
             tmdb = await get_poster(search, file=(files[0]).file_name) if settings["imdb"] else None
             if tmdb:
@@ -892,19 +1016,19 @@ async def get_cap(settings, remaining_seconds, files, query, total_results, sear
                     url=tmdb['url'],
                     **locals()
                 )
-                cap+="\n\n<b>📚 <u>Your Requested Files</u> 👇\n\n</b>"
-                for file in files:
-                    cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>📁 {get_size(file.file_size)} ▷ {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
+                cap+="\n\n<b>📚 <u>𝗬𝗼𝘂𝗿 𝗥𝗲𝗾𝘂𝗲𝘀𝘁𝗲𝗱 𝗙𝗶𝗹𝗲𝘀</u> 👇\n\n</b>"
+                for i, file in enumerate(files, 1):
+                    cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>{i}. [{get_size(file.file_size)}] {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
             else:
-                cap = f"<b>🧿 ᴛɪᴛʟᴇ : <code>{search}</code>\n📂 ᴛᴏᴛᴀʟ ꜰɪʟᴇꜱ : <code>{total_results}</code>\n📝 ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ : {query.from_user.mention}\n⏰ ʀᴇsᴜʟᴛ ɪɴ : <code>{remaining_seconds} Sᴇᴄᴏɴᴅs</code>\n</b>"
-                cap+="\n\n<b>📚 <u>Your Requested Files</u> 👇\n\n</b>"
-                for file in files:
-                    cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>📁 {get_size(file.file_size)} ▷ {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
+                cap = f"<b>🎬 ᴛɪᴛʟᴇ : <code>{search}</code>\n📂 ᴛᴏᴛᴀʟ ꜰɪʟᴇꜱ : <code>{total_results}</code>\n📝 ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ : {query.from_user.mention}\n⏰ ʀᴇsᴜʟᴛ ɪɴ : <code>{remaining_seconds} Sᴇᴄᴏɴᴅs</code>\n</b>"
+                cap+="\n\n<b>📚 <u>𝗬𝗼𝘂𝗿 𝗥𝗲𝗾𝘂𝗲𝘀𝘁𝗲𝗱 𝗙𝗶𝗹𝗲𝘀</u> 👇\n\n</b>"
+                for i, file in enumerate(files, 1):
+                    cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>{i}. [{get_size(file.file_size)}] {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
     else:
-        cap = f"<b>🧿 ᴛɪᴛʟᴇ : <code>{search}</code>\n📂 ᴛᴏᴛᴀʟ ꜰɪʟᴇꜱ : <code>{total_results}</code>\n📝 ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ : {query.from_user.mention}\n⚜️ ᴘᴏᴡᴇʀᴇᴅ ʙʏ : 👇\n⚡ DEENDAYAL_DHAKAD\n</b>"
-        cap+="\n\n<b>📚 <u>Your Requested Files</u> 👇\n\n</b>"
-        for file in files:
-            cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>📁 {get_size(file.file_size)} ▷ {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
+        cap = f"<b>🎬 ᴛɪᴛʟᴇ : <code>{search}</code>\n📂 ᴛᴏᴛᴀʟ ꜰɪʟᴇꜱ : <code>{total_results}</code>\n📝 ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ : {query.from_user.mention}\n⚜️ ᴘᴏᴡᴇʀᴇᴅ ʙʏ : @VeloraFilms\n</b>"
+        cap+="\n\n<b>📚 <u>𝗬𝗼𝘂𝗿 𝗥𝗲𝗾𝘂𝗲𝘀𝘁𝗲𝗱 𝗙𝗶𝗹𝗲𝘀</u> 👇\n\n</b>"
+        for i, file in enumerate(files, 1):
+            cap += f"<b><a href='https://telegram.me/{temp.U_NAME}?start=files_{file.file_id}'>{i}. [{get_size(file.file_size)}] {' '.join(filter(lambda x: not x.startswith('[') and not x.startswith('@') and not x.startswith('www.'), file.file_name.split()))}\n\n</a></b>"
     return cap
 
 

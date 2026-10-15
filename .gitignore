@@ -21,3 +21,11 @@ trace.log
 downloads/
 test_*.py
 scratch/
+
+*.session
+*.session-shm
+*.session-wal
+*.session-journal
+.venv/
+test_env/
+*.log
