@@ -241,6 +241,59 @@ try:
 except ValueError:
     check(True, "ButtonStyle.LINK on an inline button is detected")
 
+
+# Handler exceptions are only reported through the `pyrogram.dispatcher` logger.
+import logging  # noqa: E402
+
+disabled = sorted(n for n, lg in logging.root.manager.loggerDict.items() if isinstance(lg, logging.Logger) and lg.disabled)
+check(not disabled, f"no logger is disabled by logging.config.fileConfig (disabled: {disabled[:5]})")
+
+
+# User.iter_messages must walk oldest -> newest. The stub follows Kurigram's documented
+# get_chat_history contract: min_id/max_id inclusive (0 = unbounded), reverse=True ascending.
+from types import SimpleNamespace  # noqa: E402
+
+existing = [i for i in range(1, 451) if not 100 <= i <= 109]
+history_calls = []
+
+
+async def fake_history(chat_id, limit=0, offset=0, offset_id=None, offset_date=None, min_id=0, max_id=0, reverse=False):
+    history_calls.append(reverse)
+    if len(history_calls) > 50:
+        raise RuntimeError("iter_messages did not stop")
+    selected = [i for i in existing if (not min_id or i >= min_id) and (not max_id or i <= max_id)
+                and (reverse or not offset_id or i < offset_id)]
+    for i in (selected if reverse else selected[::-1])[:limit or None]:
+        yield SimpleNamespace(id=i)
+
+
+async def fake_resolve(chat_id):
+    return None
+
+
+async def no_sleep(*_):
+    return None
+
+
+async def collect(limit, offset):
+    return [m.id async for m in User.iter_messages(-100123, limit, offset)]
+
+
+User.get_chat_history, User.force_resolve = fake_history, fake_resolve
+real_sleep, asyncio.sleep = asyncio.sleep, no_sleep
+try:
+    for last, skip, expected in ((430, 7, [i for i in existing if 7 <= i <= 430]), (25, 0, list(range(1, 26)))):
+        history_calls.clear()
+        try:
+            got = loop.run_until_complete(collect(last, skip))
+        except RuntimeError as e:
+            got = [str(e)]
+        check(got == expected, f"User.iter_messages(last={last}, skip={skip}) yields ascending IDs {expected[0]}..{expected[-1]} "
+                               f"(got {got[:3]} ... {got[-3:]})")
+finally:
+    asyncio.sleep = real_sleep
+    del User.get_chat_history, User.force_resolve
+
 loop.close()
 print(f"\n{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

@@ -90,6 +90,11 @@ are unchanged: Kurigram still accepts those arguments. Some log a deprecation wa
 - `/stream` (`client.ask()` via pyromod) and file streaming/download links (`custom_dl.py`, especially files on another DC).
 - Inline search, filters, and global filters (reply and link-preview behaviour).
 - Group and PM search results (the `⇈ Sᴇʟᴇᴄᴛ Oᴘᴛɪᴏɴ Hᴇʀᴇ ⇈` / `reqinfo` button) and the referral flow up to 100 points (`plugins/commands.py:190`).
+- Indexing order: run `tests/index_dry_run.py <chat_id> <skip> <last_id>` on a small range (e.g. skip 78280, last 78291),
+  then `/setskip 78280` and index the same link; afterwards set `/setskip` back before a full index (`temp.CURRENT` is kept).
+- `/start` in private chat arrives as a normal (non-reply) message.
+- About button: restart the bot, click About, and read `TELEGRAM BOT.LOG` (suspected `PeerIdInvalid` from the
+  `user_id=6497757690` Developer button; not confirmed offline).
 - Button colours: inline buttons blue, `⇈ Sᴇʟᴇᴄᴛ Oᴘᴛɪᴏɴ Hᴇʀᴇ ⇈` green. The colour is drawn by the Telegram app; check on an
   up-to-date app and an older one (older apps are expected to show plain buttons, but this cannot be verified offline).
 - User client login with `SESSION` and channel indexing.
@@ -97,6 +102,16 @@ are unchanged: Kurigram still accepts those arguments. Some log a deprecation wa
 - Docker build (`docker build .`, then check `pip list` shows `Kurigram` and no `pyrofork`/`Pyrogram`), and the boot line on Heroku.
 - Buildpack deploys (Procfile + `runtime.txt` without Docker) do not run the pyromod step and will fail at boot with `ImportError`.
 - A session file written by Pyrofork 2.3.45 (schema version 4) fails Kurigram's upgrade. If one exists on a server, delete it; the bot logs in again with its token.
+
+## Bug fixes (not caused by the migration)
+
+| File | Change | Why |
+|---|---|---|
+| `LucyBot/Bot/__init__.py` | `UserScraperBot.iter_messages` uses `get_chat_history(chat_id, limit=200, min_id=next_id, max_id=limit, reverse=True)` and pages with `next_id = batch[-1].id + 1` | Indexing with the user session went newest to oldest (`get_chat_history` is reverse chronological by default). Kurigram 2.2.26: `min_id`/`max_id` are inclusive and `reverse=True` returns oldest to newest. Skip number, counters, cancel and FloodWait/CHANNEL_PRIVATE handling are unchanged |
+| `plugins/commands.py` | `/start` welcome text, sticker and start photo use `message.answer` / `answer_sticker` / `answer_photo` instead of `reply_*` (6 calls, both start branches) | `/start` is sent as a normal message. `answer_*` are Kurigram's non-reply versions (`reply_parameters=None`); text, photo, caption, buttons and parse mode are unchanged |
+| `bot.py`, `LucyBot/Bot/__init__.py` | `logging.config.fileConfig('logging.conf', disable_existing_loggers=False)` | The default disabled every logger created before the call, including `pyrogram.dispatcher`, so exceptions raised inside handlers (e.g. the About button) were never logged. Also re-enables `utils`, `database.ia_filterdb`, aiohttp, pymongo, etc. at the levels already configured |
+| `tests/smoke_test.py` | Checks no logger is disabled, and that `User.iter_messages` yields ascending IDs from the skip number (stubbed `get_chat_history`) | Both checks fail on the previous code |
+| `tests/index_dry_run.py` | New: prints the message IDs indexing would process, without touching MongoDB | Safe check on a small range before a real index |
 
 ### Rollback
 

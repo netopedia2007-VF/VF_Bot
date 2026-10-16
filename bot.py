@@ -52,7 +52,7 @@ from LucyBot.Bot import Codeflix, User
 from LucyBot.util.keepalive import ping_server
 from LucyBot.Bot.clients import initialize_clients
 
-logging.config.fileConfig('logging.conf')
+logging.config.fileConfig('logging.conf', disable_existing_loggers=False)
 logging.getLogger().setLevel(logging.INFO)
 logging.getLogger("pyrogram").setLevel(logging.ERROR)
 

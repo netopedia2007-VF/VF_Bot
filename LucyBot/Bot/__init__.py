@@ -1,7 +1,7 @@
 import logging
 import logging.config
 import asyncio
-logging.config.fileConfig('logging.conf')
+logging.config.fileConfig('logging.conf', disable_existing_loggers=False)
 logging.getLogger().setLevel(logging.INFO)
 logging.getLogger("pyrogram").setLevel(logging.ERROR)
 
@@ -125,26 +125,16 @@ class UserScraperBot(Client):
         peer = await self.force_resolve(chat_id)
         logging.info(f"Peer resolved: {peer}")
 
-        # Walk history forward using offset_id pagination
-        # get_chat_history returns messages newest→oldest, so we walk backward from
-        # a high offset_id and stop when message.id < offset.
-        # To index forward from `offset`, we start at offset_id=0 (end of history)
-        # and collect everything, OR we walk from limit downward if offset > 1.
-        #
-        # Simplest correct approach: use get_chat_history from limit downward.
-        # offset_id = limit+1 means "give me msgs before ID limit+1" = up to `limit`.
-        # We stop when we reach a message with id < offset.
-
+        # Walk history oldest -> newest: with reverse=True, get_chat_history returns
+        # messages in ascending ID order, limited to min_id..max_id (both inclusive).
         consecutive_private = 0
-        offset_id = limit + 1  # fetch messages with id <= limit
+        next_id = offset  # lowest message ID not yet yielded
 
         while True:
             try:
                 batch = []
-                async for msg in self.get_chat_history(chat_id, limit=200, offset_id=offset_id):
+                async for msg in self.get_chat_history(chat_id, limit=200, min_id=next_id, max_id=limit, reverse=True):
                     batch.append(msg)
-                    if msg.id <= offset:
-                        break
 
                 if not batch:
                     return
@@ -152,13 +142,11 @@ class UserScraperBot(Client):
                 consecutive_private = 0
 
                 for message in batch:
-                    if message.id < offset:
-                        return  # gone past our start, done
                     yield message
-                
-                # Next page: start before the oldest message we just got
-                offset_id = batch[-1].id
-                if offset_id <= offset:
+
+                # Next page: start after the newest message we just got
+                next_id = batch[-1].id + 1
+                if next_id > limit:
                     return  # fully iterated
 
                 # Pace ourselves: 3-4s between batches as recommended by Mira AI
