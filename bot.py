@@ -13,6 +13,22 @@ from pyrogram.raw.all import layer
 # Must be imported before LucyBot.Bot creates the clients: it patches Client and
 # MessageHandler to provide client.ask(), which Kurigram does not have.
 import pyromod.listen  # noqa: F401
+import functools
+from pyrogram import enums, types
+
+_inline_button_init = types.InlineKeyboardButton.__init__
+
+
+@functools.wraps(_inline_button_init)
+def _primary_by_default(self, *args, **kwargs):
+    # Inline buttons are blue unless a style is passed (3rd positional parameter or style=).
+    # Never use ButtonStyle.LINK here: InlineKeyboardButton.write() raises for it.
+    if len(args) < 3 and "style" not in kwargs:
+        kwargs["style"] = enums.ButtonStyle.PRIMARY
+    _inline_button_init(self, *args, **kwargs)
+
+
+types.InlineKeyboardButton.__init__ = _primary_by_default
 
 print(
     f"Telegram library: {', '.join(importlib.metadata.packages_distributions().get('pyrogram', ['unknown']))} "

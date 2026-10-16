@@ -37,6 +37,8 @@ Kurigram 2.2.26 declares `Requires-Python: >=3.10`, so Python 3.11.7 (Docker, `r
 | `plugins/pmfilter.py` | `quote=True` removed from two `query.message.edit_text()` calls | Bug fix: `edit_text` never accepted `quote` (in Pyrofork either), so these error paths raised `TypeError` |
 | `plugins/pmfilter.py` | `InlineKeyboardButton("⇈ Sᴇʟᴇᴄᴛ Oᴘᴛɪᴏɴ Hᴇʀᴇ ⇈", 'reqinfo')` changed to `callback_data='reqinfo'` (9 sites) | Kurigram's signature is `InlineKeyboardButton(text, icon_custom_emoji_id=None, style=ButtonStyle.DEFAULT, url=None, callback_data=None, ...)`, so the positional `'reqinfo'` became `icon_custom_emoji_id` and `write()` raised `invalid literal for int() with base 10: 'reqinfo'` on every search result |
 | `plugins/pmfilter.py` | `pm_text` error handler also logs `traceback.format_exc()` | Writes the full traceback to `TELEGRAM BOT.LOG` (root file handler, level ERROR); the existing `print` is unchanged |
+| `bot.py` | Wraps `InlineKeyboardButton.__init__` so buttons without a style (no 3rd positional, no `style=`) get `enums.ButtonStyle.PRIMARY` | Requested colour scheme: all inline buttons blue. Kurigram documents `PRIMARY` as "dark blue" and `SUCCESS` as "green" (`enums/button_style.py`). Explicit styles are kept; buttons Kurigram parses from incoming messages pass `style=` and are unaffected. `ButtonStyle.LINK` is never used: `InlineKeyboardButton.write()` raises for it |
+| `plugins/pmfilter.py` | The 9 `reqinfo` buttons also pass `style=enums.ButtonStyle.SUCCESS` | Requested exception: green |
 | `LucyBot/Bot/__init__.py` | Comment no longer mentions pyrofork | Remove pyrofork references |
 | `tests/smoke_test.py` | New offline smoke test | Verifies library identity, all imports, pyromod patching, event loop, 99/99 handlers, and the Kurigram signatures relied on. Also builds every `pyrogram.types` object the project constructs (arguments as written, placeholders for non-literals) and serialises every keyboard/`BotCommand` to TL |
 
@@ -76,6 +78,8 @@ are unchanged: Kurigram still accepts those arguments. Some log a deprecation wa
 - `tests/smoke_test.py`: 0 failures, all modules import, 99/99 plugin handlers registered, and all
   583 `InlineKeyboardButton`, 175 `InlineKeyboardMarkup`, 2 `ReplyKeyboardMarkup`, 1 `BotCommand` calls build and serialise.
   Run against the pre-fix `pmfilter.py`, it fails at all 9 `'reqinfo'` lines with the production error.
+  It also checks button colours (9 green `reqinfo`, 574 blue, set both on the object and in the serialised TL), that explicit
+  styles are not overridden, and that `ButtonStyle.LINK` is rejected. Without the `bot.py` default it reports 574 wrong colours.
 - pyflakes: 862 warnings already existed at the baseline commit. The migration adds only the intentional
   `pyromod.listen` side-effect import.
 - The current local `VeloraFilms.session` (schema version 8, Kurigram layout) opens with Kurigram 2.2.26,
@@ -86,6 +90,8 @@ are unchanged: Kurigram still accepts those arguments. Some log a deprecation wa
 - `/stream` (`client.ask()` via pyromod) and file streaming/download links (`custom_dl.py`, especially files on another DC).
 - Inline search, filters, and global filters (reply and link-preview behaviour).
 - Group and PM search results (the `⇈ Sᴇʟᴇᴄᴛ Oᴘᴛɪᴏɴ Hᴇʀᴇ ⇈` / `reqinfo` button) and the referral flow up to 100 points (`plugins/commands.py:190`).
+- Button colours: inline buttons blue, `⇈ Sᴇʟᴇᴄᴛ Oᴘᴛɪᴏɴ Hᴇʀᴇ ⇈` green. The colour is drawn by the Telegram app; check on an
+  up-to-date app and an older one (older apps are expected to show plain buttons, but this cannot be verified offline).
 - User client login with `SESSION` and channel indexing.
 - Kurigram defaults `fetch_replies`, `fetch_topics`, `fetch_stories`, `fetch_stickers` to True. Watch for extra FloodWaits.
 - Docker build (`docker build .`, then check `pip list` shows `Kurigram` and no `pyrofork`/`Pyrogram`), and the boot line on Heroku.

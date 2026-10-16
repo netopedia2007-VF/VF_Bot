@@ -36,7 +36,7 @@ asyncio.set_event_loop(loop)
 
 # Same import order as bot.py: pyromod must patch Client before LucyBot.Bot builds the clients.
 import pyromod.listen  # noqa: E402,F401
-from pyrogram import Client, types  # noqa: E402
+from pyrogram import Client, enums, types  # noqa: E402
 from pyrogram.handlers import MessageHandler  # noqa: E402
 
 check(hasattr(Client, "ask") and hasattr(Client, "listen"), "pyromod added Client.ask / Client.listen")
@@ -163,6 +163,8 @@ def build(name, call):
     by_name = {p.name: p for p in params}
 
     def value(node, param):
+        if param.name == "style" and isinstance(node, ast.Attribute):
+            return getattr(enums.ButtonStyle, node.attr)
         try:
             return ast.literal_eval(node)
         except (ValueError, SyntaxError, TypeError):
@@ -175,16 +177,18 @@ def build(name, call):
             raise TypeError(f"unexpected keyword argument {k.arg!r}")
         kwargs[k.arg] = value(k.value, by_name[k.arg])
     obj = cls(*args, **kwargs)
+    result = None
     if name in SERIALISED_TYPES:
         write = obj.write
         result = write(OfflineClient()) if inspect.signature(write).parameters else write()
         if inspect.isawaitable(result):
             result = loop.run_until_complete(result)
         result.write()
+    return obj, result
 
 
 def build_source(name, source):
-    build(name, ast.parse(source, mode="eval").body)
+    return build(name, ast.parse(source, mode="eval").body)
 
 
 try:
@@ -193,17 +197,28 @@ try:
 except ValueError:
     check(True, "self-test: positional callback_data on InlineKeyboardButton is detected")
 
-sites, bad = {}, []
+sites, bad, wrong_colour, green = {}, [], [], 0
 for path in sorted(ROOT.rglob("*.py")):
     if ".venv" in path.parts or "tests" in path.parts:
         continue
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Call) and (name := type_name(node.func)):
             sites[name] = sites.get(name, 0) + 1
+            where = f"{path.relative_to(ROOT)}:{node.lineno}"
             try:
-                build(name, node)
+                obj, result = build(name, node)
             except Exception as e:  # noqa: BLE001
-                bad.append((name, f"{path.relative_to(ROOT)}:{node.lineno}", f"{type(e).__name__}: {e}"))
+                bad.append((name, where, f"{type(e).__name__}: {e}"))
+                continue
+            if name == "InlineKeyboardButton":
+                # Colour scheme from bot.py: blue everywhere, green only for the 'reqinfo' button.
+                if obj.callback_data == "reqinfo":
+                    expected, flag = enums.ButtonStyle.SUCCESS, "bg_success"
+                    green += 1
+                else:
+                    expected, flag = enums.ButtonStyle.PRIMARY, "bg_primary"
+                if obj.style is not expected or not (result.style and getattr(result.style, flag)):
+                    wrong_colour.append(f"{where}  style={obj.style}")
 
 for name, count in sorted(sites.items()):
     errors = [b for b in bad if b[0] == name]
@@ -211,6 +226,20 @@ for name, count in sorted(sites.items()):
     check(not errors, f"{name}: {count - len(errors)}/{count} call sites {action}")
     for _, where, err in errors:
         print(f"      {where}  {err}")
+
+check(not wrong_colour and green == 9,
+      f"InlineKeyboardButton colours: {green} green 'reqinfo' (expected 9), the rest blue, {len(wrong_colour)} wrong")
+for line in wrong_colour:
+    print(f"      {line}")
+check(build_source("InlineKeyboardButton", "InlineKeyboardButton('x', callback_data='x', style=enums.ButtonStyle.DEFAULT)")[0].style
+      is enums.ButtonStyle.DEFAULT, "an explicit style= is not overridden by the blue default")
+check(build_source("InlineKeyboardButton", "InlineKeyboardButton('x', None, enums.ButtonStyle.DANGER, callback_data='x')")[0].style
+      is enums.ButtonStyle.DANGER, "a positional style is not overridden by the blue default")
+try:
+    build_source("InlineKeyboardButton", "InlineKeyboardButton('x', url='https://t.me/x', style=enums.ButtonStyle.LINK)")
+    check(False, "ButtonStyle.LINK on an inline button is detected")
+except ValueError:
+    check(True, "ButtonStyle.LINK on an inline button is detected")
 
 loop.close()
 print(f"\n{len(failures)} failure(s)")
