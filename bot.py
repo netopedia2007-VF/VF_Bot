@@ -5,9 +5,19 @@ if hasattr(sys.stderr, 'reconfigure'):
     sys.stderr.reconfigure(encoding='utf-8')
 import glob
 import importlib
+import importlib.metadata
 from pathlib import Path
+import pyrogram
 from pyrogram import Client, idle, __version__
 from pyrogram.raw.all import layer
+# Must be imported before LucyBot.Bot creates the clients: it patches Client and
+# MessageHandler to provide client.ask(), which Kurigram does not have.
+import pyromod.listen  # noqa: F401
+
+print(
+    f"Telegram library: {', '.join(importlib.metadata.packages_distributions().get('pyrogram', ['unknown']))} "
+    f"v{pyrogram.__version__} from {pyrogram.__file__}"
+)
 import logging
 import logging.config
 import time

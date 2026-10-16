@@ -17,21 +17,21 @@ async def addgfilter(client, message):
     args = message.text.html.split(None, 1)
 
     if len(args) < 2:
-        await message.reply_text("Command Incomplete :(", quote=True)
+        await message.reply_text("Command Incomplete :(")
         return
 
     extracted = split_quotes(args[1])
     text = extracted[0].lower()
 
     if not message.reply_to_message and len(extracted) < 2:
-        await message.reply_text("Add some content to save your filter!", quote=True)
+        await message.reply_text("Add some content to save your filter!")
         return
 
     if (len(extracted) >= 2) and not message.reply_to_message:
         reply_text, btn, alert = gfilterparser(extracted[1], text)
         fileid = None
         if not reply_text:
-            await message.reply_text("You cannot have buttons alone, give some text to go with it!", quote=True)
+            await message.reply_text("You cannot have buttons alone, give some text to go with it!")
             return
 
     elif message.reply_to_message and message.reply_to_message.reply_markup:
@@ -75,9 +75,7 @@ async def addgfilter(client, message):
     await add_gfilter('gfilters', text, reply_text, btn, fileid, alert)
 
     await message.reply_text(
-        f"GFilter for  `{text}`  added",
-        quote=True,
-        parse_mode=enums.ParseMode.MARKDOWN
+        f"GFilter for  `{text}`  added",        parse_mode=enums.ParseMode.MARKDOWN
     )
 
 
@@ -97,17 +95,14 @@ async def get_all_gfilters(client, message):
             with io.BytesIO(str.encode(gfilterlist.replace("`", ""))) as keyword_file:
                 keyword_file.name = "keywords.txt"
                 await message.reply_document(
-                    document=keyword_file,
-                    quote=True
+                    document=keyword_file
                 )
             return
     else:
         gfilterlist = f"There are no active gfilters."
 
     await message.reply_text(
-        text=gfilterlist,
-        quote=True,
-        parse_mode=enums.ParseMode.MARKDOWN
+        text=gfilterlist,        parse_mode=enums.ParseMode.MARKDOWN
     )
         
 @Client.on_message(filters.command('delg') & filters.incoming & filters.user(ADMINS))
@@ -118,8 +113,7 @@ async def deletegfilter(client, message):
         await message.reply_text(
             "<i>Mention the gfiltername which you wanna delete!</i>\n\n"
             "<code>/delg gfiltername</code>\n\n"
-            "Use /viewgfilters to view all available gfilters",
-            quote=True
+            "Use /viewgfilters to view all available gfilters"
         )
         return
 
@@ -134,6 +128,5 @@ async def delallgfilters(client, message):
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton(text="YES",callback_data="gfiltersdeleteallconfirm")],
                 [InlineKeyboardButton(text="CANCEL",callback_data="gfiltersdeleteallcancel")]
-            ]),
-            quote=True
+            ])
         )

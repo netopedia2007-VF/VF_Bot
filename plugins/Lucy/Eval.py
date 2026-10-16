@@ -82,7 +82,6 @@ async def evaluate(bot, message):
         await message.reply_document(
             document=filename,
             caption=f'`{cmd}`',
-            quote=True,
             
         )
         os.remove(filename)

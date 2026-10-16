@@ -125,7 +125,7 @@ class UserScraperBot(Client):
         peer = await self.force_resolve(chat_id)
         logging.info(f"Peer resolved: {peer}")
 
-        # Walk history forward using offset_id pagination (works on pyrofork 2.3.45)
+        # Walk history forward using offset_id pagination
         # get_chat_history returns messages newest→oldest, so we walk backward from
         # a high offset_id and stop when message.id < offset.
         # To index forward from `offset`, we start at offset_id=0 (end of history)

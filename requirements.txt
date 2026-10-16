@@ -17,7 +17,6 @@ pymongo[srv]==4.11.1
 python-decouple
 python-dotenv==0.21.1
 pyshorteners
-pyromod
 pytz
 requests
 shortzy
@@ -30,12 +29,13 @@ umongo
 humanize
 
 # Master Dependencies
-PyLeaves==1.0.2
-Telethroid==0.0.10
 Wikipedia
 
-# Pyrogram Fork
-pyrofork==2.3.45
+# Telegram library (provides the `pyrogram` module).
+# Never install pyrofork or pyrogram alongside it.
+# pyromod==1.5 is installed separately with `pip install --no-deps`,
+# because its metadata depends on `pyrogram` and would pull the original package in.
+kurigram==2.2.26
 
 # YouTube Downloading
 ffmpeg

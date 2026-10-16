@@ -70,11 +70,10 @@ async def delete_gfilter(message, text, gfilters):
         mycol.delete_one(myquery)
         await message.reply_text(
             f"'`{text}`'  deleted. I'll not respond to that gfilter anymore.",
-            quote=True,
             parse_mode=enums.ParseMode.MARKDOWN
         )
     else:
-        await message.reply_text("Couldn't find that gfilter!", quote=True)
+        await message.reply_text("Couldn't find that gfilter!")
 
 async def del_allg(message, gfilters):
     if str(gfilters) not in mydb.list_collection_names():

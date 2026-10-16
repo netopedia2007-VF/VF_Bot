@@ -6,6 +6,7 @@ __pycache__/
 
 # Environment & Sessions
 .env
+.venv/
 *.session
 *.session-journal
 

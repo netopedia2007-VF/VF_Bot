@@ -22,8 +22,7 @@ async def addconnection(client, message):
             await message.reply_text(
                 "<b>Enter in correct format!</b>\n\n"
                 "<code>/connect groupid</code>\n\n"
-                "<i>Get your Group id by adding this bot to your group and use  <code>/id</code></i>",
-                quote=True
+                "<i>Get your Group id by adding this bot to your group and use  <code>/id</code></i>"
             )
             return
 
@@ -37,14 +36,12 @@ async def addconnection(client, message):
                 and st.status != enums.ChatMemberStatus.OWNER
                 and userid not in ADMINS
         ):
-            await message.reply_text("You should be an admin in Given group!", quote=True)
+            await message.reply_text("You should be an admin in Given group!")
             return
     except Exception as e:
         logger.exception(e)
         await message.reply_text(
-            "Invalid Group ID!\n\nIf correct, Make sure I'm present in your group!!",
-            quote=True,
-        )
+            "Invalid Group ID!\n\nIf correct, Make sure I'm present in your group!!",        )
 
         return
     try:
@@ -56,9 +53,7 @@ async def addconnection(client, message):
             addcon = await add_connection(str(group_id), str(userid))
             if addcon:
                 await message.reply_text(
-                    f"Successfully connected to **{title}**\nNow manage your group from my pm !",
-                    quote=True,
-                    parse_mode=enums.ParseMode.MARKDOWN
+                    f"Successfully connected to **{title}**\nNow manage your group from my pm !",                    parse_mode=enums.ParseMode.MARKDOWN
                 )
                 if chat_type in [enums.ChatType.GROUP, enums.ChatType.SUPERGROUP]:
                     await client.send_message(
@@ -68,14 +63,13 @@ async def addconnection(client, message):
                     )
             else:
                 await message.reply_text(
-                    "You're already connected to this chat!",
-                    quote=True
+                    "You're already connected to this chat!"
                 )
         else:
-            await message.reply_text("Add me as an admin in group", quote=True)
+            await message.reply_text("Add me as an admin in group")
     except Exception as e:
         logger.exception(e)
-        await message.reply_text('Some error occurred! Try again later.', quote=True)
+        await message.reply_text('Some error occurred! Try again later.')
         return
 
 
@@ -87,7 +81,7 @@ async def deleteconnection(client, message):
     chat_type = message.chat.type
 
     if chat_type == enums.ChatType.PRIVATE:
-        await message.reply_text("Run /connections to view or disconnect from groups!", quote=True)
+        await message.reply_text("Run /connections to view or disconnect from groups!")
 
     elif chat_type in [enums.ChatType.GROUP, enums.ChatType.SUPERGROUP]:
         group_id = message.chat.id
@@ -102,9 +96,9 @@ async def deleteconnection(client, message):
 
         delcon = await delete_connection(str(userid), str(group_id))
         if delcon:
-            await message.reply_text("Successfully disconnected from this chat", quote=True)
+            await message.reply_text("Successfully disconnected from this chat")
         else:
-            await message.reply_text("This chat isn't connected to me!\nDo /connect to connect.", quote=True)
+            await message.reply_text("This chat isn't connected to me!\nDo /connect to connect.")
 
 
 @Client.on_message(filters.private & filters.command(["connections"]))
@@ -114,8 +108,7 @@ async def connections(client, message):
     groupids = await all_connections(str(userid))
     if groupids is None:
         await message.reply_text(
-            "There are no active connections!! Connect to some groups first.",
-            quote=True
+            "There are no active connections!! Connect to some groups first."
         )
         return
     buttons = []
@@ -137,11 +130,9 @@ async def connections(client, message):
     if buttons:
         await message.reply_text(
             "Your connected group details ;\n\n",
-            reply_markup=InlineKeyboardMarkup(buttons),
-            quote=True
+            reply_markup=InlineKeyboardMarkup(buttons)
         )
     else:
         await message.reply_text(
-            "There are no active connections!! Connect to some groups first.",
-            quote=True
+            "There are no active connections!! Connect to some groups first."
         )

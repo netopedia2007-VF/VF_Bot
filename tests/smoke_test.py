@@ -1,0 +1,217 @@
+"""Offline smoke test for the Kurigram 2.2.26 migration.
+
+Run from the project root:  .venv\\Scripts\\python.exe tests\\smoke_test.py
+No Telegram or MongoDB connection is made.
+"""
+import ast
+import asyncio
+import importlib
+import importlib.metadata
+import inspect
+import os
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+os.chdir(ROOT)
+sys.path.insert(0, str(ROOT))
+
+failures = []
+
+
+def check(cond, label):
+    print(("PASS  " if cond else "FAIL  ") + label)
+    if not cond:
+        failures.append(label)
+
+
+import pyrogram  # noqa: E402
+
+providers = importlib.metadata.packages_distributions().get("pyrogram")
+check(providers == ["Kurigram"], f"only Kurigram provides `pyrogram` (found {providers})")
+check(pyrogram.__version__ == "2.2.26", f"pyrogram.__version__ == 2.2.26 (found {pyrogram.__version__})")
+
+loop = asyncio.new_event_loop()
+asyncio.set_event_loop(loop)
+
+# Same import order as bot.py: pyromod must patch Client before LucyBot.Bot builds the clients.
+import pyromod.listen  # noqa: E402,F401
+from pyrogram import Client, types  # noqa: E402
+from pyrogram.handlers import MessageHandler  # noqa: E402
+
+check(hasattr(Client, "ask") and hasattr(Client, "listen"), "pyromod added Client.ask / Client.listen")
+check(hasattr(MessageHandler, "resolve_listener"), "pyromod patched MessageHandler")
+
+modules = ["info", "Script", "utils"]
+for package in ("database", "LucyBot", "plugins"):
+    for path in sorted((ROOT / package).rglob("*.py")):
+        rel = path.relative_to(ROOT).with_suffix("")
+        modules.append(".".join(p for p in rel.parts if p != "__init__"))
+modules.append("bot")
+
+for name in modules:
+    try:
+        importlib.import_module(name)
+        check(True, f"import {name}")
+    except Exception as e:  # noqa: BLE001
+        check(False, f"import {name} -> {type(e).__name__}: {e}")
+
+from LucyBot.Bot import Codeflix, User  # noqa: E402
+
+check(Codeflix.loop is loop, "bot client uses the running event loop")
+check(pyromod.listen.listen.loop is loop, "pyromod futures are created on the same event loop")
+check(hasattr(Codeflix, "listening") and hasattr(User, "listening"), "clients were created after the pyromod patch")
+check(Codeflix.storage.session_string is None and User.storage.in_memory, "bot uses a session file, user client uses session_string in memory")
+
+
+def expected_handler_count():
+    count = 0
+    for path in (ROOT / "plugins").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for d in node.decorator_list:
+                    f = d.func if isinstance(d, ast.Call) else d
+                    if isinstance(f, ast.Attribute) and f.attr.startswith("on_") and \
+                            isinstance(f.value, ast.Name) and f.value.id == "Client":
+                        count += 1
+    return count
+
+
+async def load_plugins():
+    Codeflix.load_plugins()
+    await asyncio.sleep(0.1)
+    return sum(len(h) for h in Codeflix.dispatcher.groups.values())
+
+
+registered = loop.run_until_complete(load_plugins())
+expected = expected_handler_count()
+check(registered == expected, f"all plugin handlers registered ({registered}/{expected})")
+
+
+def accepts(func, *names):
+    params = inspect.signature(func).parameters
+    return all(n in params for n in names)
+
+
+check(accepts(types.Message.reply, "link_preview_options"), "Message.reply(link_preview_options=)")
+check(accepts(types.Message.edit_text, "link_preview_options"), "Message.edit_text(link_preview_options=)")
+check(accepts(Client.send_message, "message_thread_id", "link_preview_options"), "Client.send_message(message_thread_id=, link_preview_options=)")
+check(accepts(Client.send_cached_media, "message_thread_id", "reply_to_message_id"), "Client.send_cached_media(message_thread_id=, reply_to_message_id=)")
+check(accepts(Client.get_session, "dc_id", "is_media"), "Client.get_session(dc_id, is_media=) used by custom_dl.py")
+check(isinstance(Codeflix.media_sessions, dict), "Client.media_sessions exists")
+check(types.LinkPreviewOptions(is_disabled=True).is_disabled is True, "LinkPreviewOptions(is_disabled=True)")
+check(hasattr(types.Message, "forward_from_chat") and hasattr(types.Message, "forward_from_message_id"),
+      "Message.forward_from_chat / forward_from_message_id still exist (plugins/index.py)")
+
+
+# Build every pyrogram.types object the project constructs, with the arguments as written.
+# Keyboards and commands are also serialised to TL, because Kurigram reads some fields only
+# in write() (e.g. a positional 2nd arg of InlineKeyboardButton is icon_custom_emoji_id and
+# fails there with int('reqinfo')).
+from pyrogram import raw  # noqa: E402
+
+SERIALISED_TYPES = {"InlineKeyboardButton", "KeyboardButton", "InlineKeyboardMarkup", "ReplyKeyboardMarkup",
+                    "ReplyKeyboardRemove", "ForceReply", "BotCommand"}
+TYPE_NAMES = {n for n in dir(types) if inspect.isclass(getattr(types, n))}
+
+
+class OfflineClient:
+    """Codeflix without network: resolve_peer (used by user_id/login_url buttons) is stubbed."""
+
+    def __getattr__(self, name):
+        return getattr(Codeflix, name)
+
+    async def resolve_peer(self, peer_id):
+        return raw.types.InputUser(user_id=peer_id if isinstance(peer_id, int) else 1, access_hash=0)
+
+
+def placeholder(param):
+    name, annotation = param.name, str(param.annotation)
+    if name == "inline_keyboard":
+        return [[types.InlineKeyboardButton("x", callback_data="x")]]
+    if name == "keyboard":
+        return [["x"]]
+    if name == "web_app":
+        return types.WebAppInfo(url="https://t.me/x")
+    if name == "reply_markup":
+        return types.InlineKeyboardMarkup([[types.InlineKeyboardButton("x", callback_data="x")]])
+    if "bool" in annotation:
+        return True
+    if "int" in annotation and "str" not in annotation:
+        return 1
+    if name == "url" or name.endswith("_url"):
+        return "https://t.me/x"
+    return "x"
+
+
+def type_name(func):
+    if isinstance(func, ast.Name) and func.id in TYPE_NAMES:
+        return func.id
+    if isinstance(func, ast.Attribute) and func.attr in TYPE_NAMES and ast.unparse(func.value) in ("types", "pyrogram.types"):
+        return func.attr
+    return None
+
+
+def build(name, call):
+    cls = getattr(types, name)
+    if any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords):
+        raise TypeError("*args/**kwargs cannot be checked statically")
+    params = list(inspect.signature(cls).parameters.values())
+    positional = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    if len(call.args) > len(positional):
+        raise TypeError(f"{len(call.args)} positional args, signature takes {len(positional)}")
+    by_name = {p.name: p for p in params}
+
+    def value(node, param):
+        try:
+            return ast.literal_eval(node)
+        except (ValueError, SyntaxError, TypeError):
+            return placeholder(param)
+
+    args = [value(node, positional[i]) for i, node in enumerate(call.args)]
+    kwargs = {}
+    for k in call.keywords:
+        if k.arg not in by_name:
+            raise TypeError(f"unexpected keyword argument {k.arg!r}")
+        kwargs[k.arg] = value(k.value, by_name[k.arg])
+    obj = cls(*args, **kwargs)
+    if name in SERIALISED_TYPES:
+        write = obj.write
+        result = write(OfflineClient()) if inspect.signature(write).parameters else write()
+        if inspect.isawaitable(result):
+            result = loop.run_until_complete(result)
+        result.write()
+
+
+def build_source(name, source):
+    build(name, ast.parse(source, mode="eval").body)
+
+
+try:
+    build_source("InlineKeyboardButton", "InlineKeyboardButton('x', 'reqinfo')")
+    check(False, "self-test: positional callback_data on InlineKeyboardButton is detected")
+except ValueError:
+    check(True, "self-test: positional callback_data on InlineKeyboardButton is detected")
+
+sites, bad = {}, []
+for path in sorted(ROOT.rglob("*.py")):
+    if ".venv" in path.parts or "tests" in path.parts:
+        continue
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call) and (name := type_name(node.func)):
+            sites[name] = sites.get(name, 0) + 1
+            try:
+                build(name, node)
+            except Exception as e:  # noqa: BLE001
+                bad.append((name, f"{path.relative_to(ROOT)}:{node.lineno}", f"{type(e).__name__}: {e}"))
+
+for name, count in sorted(sites.items()):
+    errors = [b for b in bad if b[0] == name]
+    action = "build and serialise" if name in SERIALISED_TYPES else "build"
+    check(not errors, f"{name}: {count - len(errors)}/{count} call sites {action}")
+    for _, where, err in errors:
+        print(f"      {where}  {err}")
+
+loop.close()
+print(f"\n{len(failures)} failure(s)")
+sys.exit(1 if failures else 0)

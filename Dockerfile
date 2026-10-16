@@ -8,7 +8,8 @@ WORKDIR /Codeflix_Bots
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --upgrade pip --root-user-action=ignore && \
-    pip install --no-cache-dir -r requirements.txt --root-user-action=ignore
+    pip install --no-cache-dir -r requirements.txt --root-user-action=ignore && \
+    pip install --no-cache-dir --no-deps pyromod==1.5 --root-user-action=ignore
 
 COPY . .
 CMD ["python3", "bot.py"]
@@ -24,4 +25,5 @@ CMD ["python3", "bot.py"]
 # git clone https://github.com/Deendayal403/Deendayal_dhakad.git
 # cd Deendayal_dhakad
 # pip install -r requirements.txt
+# pip install --no-deps pyromod==1.5
 # python3 bot.py
