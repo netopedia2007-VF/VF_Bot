@@ -198,6 +198,7 @@ except ValueError:
     check(True, "self-test: positional callback_data on InlineKeyboardButton is detected")
 
 sites, bad, wrong_colour, green = {}, [], [], 0
+user_id_buttons = []
 for path in sorted(ROOT.rglob("*.py")):
     if ".venv" in path.parts or "tests" in path.parts:
         continue
@@ -211,6 +212,8 @@ for path in sorted(ROOT.rglob("*.py")):
                 bad.append((name, where, f"{type(e).__name__}: {e}"))
                 continue
             if name == "InlineKeyboardButton":
+                if obj.user_id is not None:
+                    user_id_buttons.append(where)
                 # Colour scheme from bot.py: blue everywhere, green only for the 'reqinfo' button.
                 if obj.callback_data == "reqinfo":
                     expected, flag = enums.ButtonStyle.SUCCESS, "bg_success"
@@ -227,6 +230,7 @@ for name, count in sorted(sites.items()):
     for _, where, err in errors:
         print(f"      {where}  {err}")
 
+check(not user_id_buttons, f"no InlineKeyboardButton uses user_id= (needs resolve_peer on a user the bot may never have met): {user_id_buttons}")
 check(not wrong_colour and green == 9,
       f"InlineKeyboardButton colours: {green} green 'reqinfo' (expected 9), the rest blue, {len(wrong_colour)} wrong")
 for line in wrong_colour:
