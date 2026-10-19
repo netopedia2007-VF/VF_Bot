@@ -119,7 +119,7 @@ support_chat_id = env_str("SUPPORT_CHAT_ID", "-1003924674887")
 reqst_channel = env_str("REQST_CHANNEL_ID", "-1003924674887")
 
 AUTH_CHANNEL = env_id("AUTH_CHANNEL", "-1003930642871")
-AUTH_GROUPS = env_int_list("AUTH_GROUP") if auth_grp else None
+AUTH_GROUPS = env_int_list("AUTH_GROUP", "-1003645361732") if auth_grp else None
 MULTI_FSUB = env_int_list("MULTI_FSUB", "-1003930642871")
 REQST_CHANNEL = env_id("REQST_CHANNEL_ID", "-1003924674887")
 SUPPORT_CHAT_ID = env_id("SUPPORT_CHAT_ID", "-1003924674887")
@@ -214,8 +214,20 @@ CAPTION_LANGUAGES = [
 LANGUAGES = ["malayalam", "", "tamil", "", "english", "", "hindi", "", "telugu", "", "kannada", "", "gujarati", "", "marathi", "", "punjabi", ""]
 QUALITIES = ["360P", "", "480P", "", "720P", "", "1080P", "", "1440P", "", "2160P", ""]
 SEASONS = [f"season {season}" for season in range(1, 11)]
-REACTIONS = ["🤝", "😇", "🤗", "😍", "👍", "🎅", "😐", "🥰", "🤩", "😱", "🤣", "😘", "👏", "😛", "😈", "🎉", "⚡️", "🫡", "🤓", "😎", "🏆", "🔥", "🤭", "🌚", "🆒", "👻", "😁"]
+REACTIONS = [
+    "😱", "✍️", "🤗", "🫣",
+    "☃️", "🎇", "🤪", "🗿", "🆒", "💘", "🙉",
+    "🦄", "😘", "💊", "🙈", "😎", "👾", "🤷‍♂️",
+    "🤷", "🤷‍♀️", "😡",
 
+    "❤️", "👍", "👎", "🔥", "🥰", "👏", "😁",
+    "🤔", "🤯", "🤬", "😔", "🎉", "🤩",
+    "🤢", "💩", "🙏", "👌", "🕊️", "🤡", "😯",
+    "😌", "😍", "🐳", "❤️‍🔥", "🌚", "🌭", "💯",
+    "😂", "⚡️", "🍌", "🏆", "💔", "😏", "😐",
+    "🍓", "🍾", "💋", "🖕", "😈", "😪", "😭",
+    "🤓", "👻", "👱‍♀️", "👀", "🎃", "🙊", "😴"
+]
 
 # Command admin
 commands = [
