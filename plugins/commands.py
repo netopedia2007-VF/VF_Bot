@@ -14,7 +14,7 @@ from datetime import datetime
 from database.refer import referdb
 from database.config_db import mdb
 from pyrogram import Client, filters, enums
-from pyrogram.errors import FloodWait
+from pyrogram.errors import FloodWait, ReactionInvalid
 from pyrogram.types import *
 from pyrogram.types import LinkPreviewOptions
 from database.ia_filterdb import Media, Media2, get_file_details, unpack_new_file_id, get_bad_files, get_sendable_file_id
@@ -33,7 +33,11 @@ BATCH_FILES = {}
 @Client.on_message(filters.command("start") & filters.incoming)
 async def start(client, message):
     if EMOJI_MODE:    
-        await message.react(emoji=random.choice(REACTIONS), big=True) 
+        reaction = random.choice(REACTIONS)
+        try:
+            await message.react(emoji=reaction, big=True)
+        except ReactionInvalid:
+            logger.warning(f"Reaction {reaction!r} rejected by Telegram (REACTION_INVALID)")
     if message.chat.type in [enums.ChatType.GROUP, enums.ChatType.SUPERGROUP]:
         buttons = [[
                     InlineKeyboardButton('• ᴀᴅᴅ ᴍᴇ ᴛᴏ ᴜʀ ᴄʜᴀᴛ •', url=f'http://t.me/{temp.U_NAME}?startgroup=true')
@@ -353,7 +357,10 @@ async def start(client, message):
                 text="<b>Invalid link or Expired link !</b>",
                 protect_content=False
             )
+        userid = int(userid)
         is_valid = await check_token(client, userid, token)
+        if is_valid == "error":
+            return await message.reply_text("<b>Something went wrong while verifying. Please try again.</b>")
         if is_valid == True:
             btn = [[
                 InlineKeyboardButton("ᴄʟɪᴄᴋ ʜᴇʀᴇ ᴛᴏ ɢᴇᴛ ғɪʟᴇ", url=f"https://telegram.me/{temp.U_NAME}?start=files_{fileid}")
@@ -1195,6 +1202,8 @@ async def requests(bot, message):
 async def send_msg(bot, message):
     if message.reply_to_message:
         target_id = message.text.split(" ", 1)[1]
+        if target_id.lstrip("-").isdigit():
+            target_id = int(target_id)
         out = "Users Saved In DB Are:\n\n"
         success = False
         try:
