@@ -25,6 +25,8 @@ async def addconnection(client, message):
                 "<i>Get your Group id by adding this bot to your group and use  <code>/id</code></i>"
             )
             return
+        if group_id.lstrip("-").isdigit():
+            group_id = int(group_id)
 
     elif chat_type in [enums.ChatType.GROUP, enums.ChatType.SUPERGROUP]:
         group_id = message.chat.id

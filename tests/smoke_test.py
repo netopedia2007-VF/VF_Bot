@@ -298,6 +298,87 @@ finally:
     asyncio.sleep = real_sleep
     del User.get_chat_history, User.force_resolve
 
+
+# Kurigram treats numeric strings as phone numbers in resolve_peer, so ids parsed from text
+# (deep links, callback_data, command arguments) must be converted with int() before use.
+PEER_CALLS = {"get_users", "get_chat", "get_chat_member", "send_message", "send_cached_media", "send_photo",
+              "send_document", "copy_message", "forward_messages", "get_messages", "resolve_peer", "leave_chat",
+              "ban_chat_member", "unban_chat_member", "create_chat_invite_link", "check_token", "get_token"}
+
+
+def is_int(value):
+    return isinstance(value, ast.Call) and getattr(value.func, "id", "") == "int"
+
+
+def parsed_from_text(value):
+    if is_int(value):
+        return False
+    source = ast.unparse(value)
+    return ".split(" in source or "message.command[" in source or ".group(" in source
+
+
+string_ids = []
+for path in sorted(ROOT.rglob("*.py")):
+    if ".venv" in path.parts or "tests" in path.parts:
+        continue
+    for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        assigned = {}
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    for name in ast.walk(target):
+                        if isinstance(name, ast.Name):
+                            assigned.setdefault(name.id, []).append((node.lineno, node.value))
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.Call):
+                continue
+            called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if called not in PEER_CALLS:
+                continue
+            arg = node.args[1] if called in ("check_token", "get_token") and len(node.args) > 1 else \
+                node.args[0] if node.args else next((k.value for k in node.keywords if k.arg in ("chat_id", "user_ids")), None)
+            if not isinstance(arg, ast.Name):
+                continue
+            earlier = [(line, v) for line, v in assigned.get(arg.id, []) if line < node.lineno]
+            text_lines = [line for line, v in earlier if parsed_from_text(v)]
+            if text_lines and not any(line > max(text_lines) and is_int(v) for line, v in earlier):
+                string_ids.append(f"{path.relative_to(ROOT)}:{node.lineno} {called}({arg.id})")
+check(not string_ids, f"ids parsed from text are converted with int() before peer calls: {string_ids}")
+
+
+class KurigramLikeBot:
+    async def get_users(self, user_ids):
+        if isinstance(user_ids, str):
+            raise KeyError(f"Phone number not found: {user_ids}")
+        raise RuntimeError("unexpected int lookup in this test")
+
+
+import utils as project_utils  # noqa: E402
+
+try:
+    result = loop.run_until_complete(project_utils.check_token(KurigramLikeBot(), "6093410646", "tok"))
+    check(result == "error", f"check_token returns 'error' instead of raising when get_users fails (got {result!r})")
+except Exception as e:  # noqa: BLE001
+    check(False, f"check_token returns 'error' instead of raising when get_users fails ({type(e).__name__}: {e})")
+
+
+unguarded_reactions = []
+for path in sorted(ROOT.rglob("*.py")):
+    if ".venv" in path.parts or "tests" in path.parts:
+        continue
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    guarded = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Try) and any("ReactionInvalid" in ast.unparse(h.type) for h in node.handlers if h.type):
+            guarded.update(id(n) for stmt in node.body for n in ast.walk(stmt))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("react", "send_reaction") \
+                and id(node) not in guarded:
+            unguarded_reactions.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+check(not unguarded_reactions, f"every reaction call handles ReactionInvalid: {unguarded_reactions}")
+
 loop.close()
 print(f"\n{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)
