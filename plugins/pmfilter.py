@@ -55,6 +55,18 @@ BUTTONS0 = {}
 BUTTONS1 = {}
 BUTTONS2 = {}
 SPELL_CHECK = {}
+SEARCH_STICKERS = [
+    "CAACAgQAAxkBAAESFWFq2epLNTDJ8pnfY5_8T6aLW1s5zQACThoAAs18mVHRCn7VduEr5T0E",
+    "CAACAgQAAxkBAAESFWpq2ep9kp6Nqi3y3EqHj2dLeZpJZAACfBQAAs2O6VJvS8EE33F_xT0E",
+]
+
+
+async def delete_quietly(msg):
+    if msg:
+        try:
+            await msg.delete()
+        except Exception:
+            pass
 
 
 def generate_random_alphanumeric():
@@ -2756,6 +2768,7 @@ async def auto_filter(client, msg, spoll=False):
         if len(message.text) < 100:
             search = message.text         
             search = search.lower()
+            stk = await message.reply_sticker(random.choice(SEARCH_STICKERS))
             m=await message.reply_text(f'**🔎 sᴇᴀʀᴄʜɪɴɢ** `{search}`')
             find = search.split(" ")
             search = ""
@@ -2785,6 +2798,7 @@ async def auto_filter(client, msg, spoll=False):
                                 await ai_sts.delete()
                             except:
                                 pass
+                            await delete_quietly(stk)
                             return await auto_filter(client, message)
                     except Exception as e:
                         logger.error(f"Spell check error: {e}")
@@ -2794,18 +2808,21 @@ async def auto_filter(client, msg, spoll=False):
                                 await ai_sts.delete()
                             except:
                                 pass
+                        await delete_quietly(stk)
                     return await advantage_spell_chok(client, message)
                 else:
                     try:
                         await m.delete()
                     except:
                         pass
+                    await delete_quietly(stk)
                     return await advantage_spell_chok(client, message)
         else:
             return
     else:
         message = msg.message.reply_to_message  # msg will be callback query
         search, files, offset, total_results = spoll
+        stk = await message.reply_sticker(random.choice(SEARCH_STICKERS))
         m=await message.reply_text(f'**sᴇᴀʀᴄʜɪɴɢ...** `{search}`')
         settings = await get_settings(message.chat.id)
         await msg.message.delete()
@@ -2942,6 +2959,7 @@ async def auto_filter(client, msg, spoll=False):
         try:
             hehe = await message.reply_photo(photo=imdb.get('poster'), caption=cap, reply_markup=InlineKeyboardMarkup(btn))
             await m.delete()
+            await delete_quietly(stk)
             try:
                 if settings['auto_delete']:
                     await asyncio.sleep(DELETE_TIME)
@@ -2957,6 +2975,7 @@ async def auto_filter(client, msg, spoll=False):
             poster = pic.replace('.jpg', "._V1_UX360.jpg") 
             hmm = await message.reply_photo(photo=poster, caption=cap, reply_markup=InlineKeyboardMarkup(btn))
             await m.delete()
+            await delete_quietly(stk)
             try:
                if settings['auto_delete']:
                     await asyncio.sleep(DELETE_TIME)
@@ -2973,6 +2992,7 @@ async def auto_filter(client, msg, spoll=False):
             m=await message.reply_text("🔎") 
             fek = await message.reply_text(text=cap, reply_markup=InlineKeyboardMarkup(btn))
             await m.delete()
+            await delete_quietly(stk)
             try:
                 if settings['auto_delete']:
                     await asyncio.sleep(DELETE_TIME)
@@ -2986,6 +3006,7 @@ async def auto_filter(client, msg, spoll=False):
     else:
         fuk = await message.reply_text(text=cap, reply_markup=InlineKeyboardMarkup(btn), link_preview_options=LinkPreviewOptions(is_disabled=True))
         await m.delete()
+        await delete_quietly(stk)
         try:
             if settings['auto_delete']:
                 await asyncio.sleep(DELETE_TIME)
