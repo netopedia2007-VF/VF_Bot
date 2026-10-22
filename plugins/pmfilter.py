@@ -61,6 +61,15 @@ SEARCH_STICKERS = [
 ]
 
 
+SEARCH_MIN_SECONDS = 4
+
+
+async def hold_search(started):
+    remaining = SEARCH_MIN_SECONDS - (asyncio.get_running_loop().time() - started)
+    if remaining > 0:
+        await asyncio.sleep(remaining)
+
+
 async def delete_quietly(msg):
     if msg:
         try:
@@ -2769,6 +2778,7 @@ async def auto_filter(client, msg, spoll=False):
             search = message.text         
             search = search.lower()
             stk = await message.reply_sticker(random.choice(SEARCH_STICKERS))
+            search_started = asyncio.get_running_loop().time()
             m=await message.reply_text(f'**🔎 sᴇᴀʀᴄʜɪɴɢ** `{search}`')
             find = search.split(" ")
             search = ""
@@ -2788,6 +2798,7 @@ async def auto_filter(client, msg, spoll=False):
                 if settings.get("spell_check", True):
                     ai_sts = None
                     try:
+                        await hold_search(search_started)
                         ai_sts = await m.edit('ᴘʟᴇᴀꜱᴇ ᴡᴀɪᴛ, ʟᴜᴄʏ ɪꜱ ᴄʜᴇᴄᴋɪɴɢ ʏᴏᴜʀ ꜱᴘᴇʟʟɪɴɢ...')
                         is_misspelled = await ai_spell_check(chat_id=message.chat.id, wrong_name=search)
                         if is_misspelled:
@@ -2811,6 +2822,7 @@ async def auto_filter(client, msg, spoll=False):
                         await delete_quietly(stk)
                     return await advantage_spell_chok(client, message)
                 else:
+                    await hold_search(search_started)
                     try:
                         await m.delete()
                     except:
@@ -2823,6 +2835,7 @@ async def auto_filter(client, msg, spoll=False):
         message = msg.message.reply_to_message  # msg will be callback query
         search, files, offset, total_results = spoll
         stk = await message.reply_sticker(random.choice(SEARCH_STICKERS))
+        search_started = asyncio.get_running_loop().time()
         m=await message.reply_text(f'**sᴇᴀʀᴄʜɪɴɢ...** `{search}`')
         settings = await get_settings(message.chat.id)
         await msg.message.delete()
@@ -2955,6 +2968,7 @@ async def auto_filter(client, msg, spoll=False):
                     f"</a></b>\n\n"
                 )
 
+    await hold_search(search_started)
     if imdb and imdb.get('poster'):
         try:
             hehe = await message.reply_photo(photo=imdb.get('poster'), caption=cap, reply_markup=InlineKeyboardMarkup(btn))
