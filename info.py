@@ -229,6 +229,7 @@ REACTIONS = [
     "🤓", "👻", "👱‍♀️", "👀", "🎃", "🙊", "😴"
 ]
 
+
 # Command admin
 commands = [
     """• /system - <code>sʏsᴛᴇᴍ ɪɴғᴏʀᴍᴀᴛɪᴏɴ</code>
