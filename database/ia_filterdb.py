@@ -162,9 +162,9 @@ async def get_search_results(chat_id, query, file_type=None, max_results=10, off
     if not query:
         raw_pattern = '.'
     elif ' ' not in query:
-        raw_pattern = r'(\b|[\.\\+\-_])' + query + r'(\b|[\.\\+\-_])'
+        raw_pattern = r'(\b|[\.\+\-_])' + query + r'(\b|[\.\+\-_])'
     else:
-        raw_pattern = query.replace(' ', r'.*[\s\.\\+\-_()]')
+        raw_pattern = query.replace(' ', r'.*[\s\.\+\-_()]')
     try:
         regex = re.compile(raw_pattern, flags=re.IGNORECASE)
     except:
@@ -177,20 +177,23 @@ async def get_search_results(chat_id, query, file_type=None, max_results=10, off
     if file_type:
         filt['file_type'] = file_type
 
-    total_results = sum(await m.count_documents(filt) for m in media_models)
+    # Count once per media DB (no async generator inside sum)
+    counts = []
+    for m in media_models:
+        counts.append(await m.count_documents(filt))
+    total_results = sum(counts)
 
     if max_results % 2 != 0:
         max_results += 1
 
-    # Fetch from DBs in reverse order (newest first)
+    # Fetch from DBs in reverse order (newest DB first)
     files = []
     remaining = max_results
     global_skip = offset
 
-    for model in reversed(media_models):
+    for model, count_in_db in reversed(list(zip(media_models, counts))):
         if remaining <= 0:
             break
-        count_in_db = await model.count_documents(filt)
         if global_skip >= count_in_db:
             global_skip -= count_in_db
             continue
@@ -213,13 +216,13 @@ async def get_bad_files(query, file_type=None, filter=False):
     if not query:
         raw_pattern = '.'
     elif ' ' not in query:
-        raw_pattern = r'(\b|[\.\\+\-_])' + query + r'(\b|[\.\\+\-_])'
+        raw_pattern = r'(\b|[\.\+\-_])' + query + r'(\b|[\.\+\-_])'
     else:
-        raw_pattern = query.replace(' ', r'.*[\s\.\\+\-_()]')
+        raw_pattern = query.replace(' ', r'.*[\s\.\+\-_()]')
     try:
         regex = re.compile(raw_pattern, flags=re.IGNORECASE)
     except:
-        return []
+        return [], 0
     if USE_CAPTION_FILTER:
         filt = {'$or': [{'file_name': regex}, {'caption': regex}]}
     else:
@@ -230,6 +233,8 @@ async def get_bad_files(query, file_type=None, filter=False):
     files = []
     for model in reversed(media_models):
         cnt = await model.count_documents(filt)
+        if not cnt:
+            continue  # empty media DB: nothing to fetch
         cursor = model.find(filt).sort('$natural', -1)
         files.extend(await cursor.to_list(length=cnt))
     return files, len(files)
@@ -302,7 +307,10 @@ async def drop_all_media():
 async def count_all_media(filter_dict=None):
     if filter_dict is None:
         filter_dict = {}
-    return sum(await m.count_documents(filter_dict) for m in media_models)
+    total = 0
+    for m in media_models:
+        total += await m.count_documents(filter_dict)
+    return total
 
 
 async def get_media_db_stats():
