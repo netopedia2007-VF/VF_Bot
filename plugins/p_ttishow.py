@@ -4,8 +4,8 @@ from pyrogram import Client, filters, enums
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery
 from pyrogram.errors.exceptions.bad_request_400 import MessageTooLong, PeerIdInvalid
 from info import *
-from database.users_chats_db import db, db2
-from database.ia_filterdb import Media, Media2
+from database.users_chats_db import db
+from database.ia_filterdb import get_media_db_stats
 from utils import get_size, temp, get_settings, get_readable_time
 from Script import script
 from pyrogram.errors import ChatAdminRequired
@@ -166,20 +166,44 @@ async def get_ststs(bot, message):
     total_users = await db.total_users_count()
     totl_chats = await db.total_chat_count()
     premium = await db.all_premium_users()
-    file = await Media.count_documents()
-    size = await db.get_db_size()
-    free = 536870912 - size
-    size = get_size(size)
-    free = get_size(free)
-    files = await Media2.count_documents()
-    size2 = await db2.get_db_size()
-    free2 = 536870912 - size2
-    size2 = get_size(size2)
-    free2 = get_size(free2)
+
+    db_stats = await get_media_db_stats()
+    total_files = sum(s['files'] for s in db_stats)
     uptime = get_readable_time(time() - botStartTime)
     ram = psutil.virtual_memory().percent
     cpu = psutil.cpu_percent()
-    await rju.edit(script.STATUS_TXT.format(total_users, totl_chats, premium, file, size, free, files, size2, free2, uptime, ram, cpu, (int(file)+int(files)) ))
+
+    # Build media DB sections in the original STATUS_TXT visual style
+    lines = []
+    lines.append(f"<b>╭────[ 🗃 ʙᴏᴛ ᴅᴀᴛᴀ 🗃 ]────⍕</b>")
+    lines.append("│")
+    lines.append(f"├⋟ 🕵️ ᴀʟʟ ᴜꜱᴇʀꜱ ⋟ <code>{total_users}</code>")
+    lines.append(f"├⋟ 🏹 ᴀʟʟ ɢʀᴏᴜᴘꜱ ⋟ <code>{totl_chats}</code>")
+    lines.append(f"├⋟ ❤️‍🔥 Pʀᴇᴍɪᴜᴍ Uꜱᴇʀꜱ ⋟ <code>{premium}</code>")
+
+    for s in db_stats:
+        db_num = s['index'] + 1
+        used = get_size(s['data_size'])
+        free_bytes = max(0, 536870912 - s['data_size'] - s['index_size'])
+        free = get_size(free_bytes)
+        lines.append("│")
+        lines.append(f"<b>├────[ 🗳 ᴍᴇᴅɪᴀ ᴅʙ {db_num} 🗳 ]────⍕</b>")
+        lines.append("│")
+        lines.append(f"├⋟ 🎬 ᴀʟʟ ꜰɪʟᴇꜱ ⋟ <code>{s['files']}</code>")
+        lines.append(f"├⋟ 💽️ ᴜꜱᴇᴅ ꜱᴛᴏʀᴀɢᴇ ⋟ <code>{used}</code>")
+        lines.append(f"├⋟ 🏷️ ꜰʀᴇᴇ ꜱᴛᴏʀᴀɢᴇ ⋟ <code>{free}</code>")
+
+    lines.append("│")
+    lines.append(f"<b>├────[ 🤖 ʙᴏᴛ ᴅᴇᴛᴀɪʟꜱ 🤖 ]────⍕</b>")
+    lines.append("│")
+    lines.append(f"├⋟ ⏱ Bᴏᴛ Uᴘᴛɪᴍᴇ ➤ {uptime}")
+    lines.append(f"├⋟ 🌐 ʀᴀᴍ ➤ <code>{ram}%</code>")
+    lines.append(f"├⋟ 🤖 ᴄᴘᴜ ➤ <code>{cpu}%</code>")
+    lines.append("│")
+    lines.append(f"├⋟ 🗼 Tᴏᴛᴀʟ Fɪʟᴇꜱ: <code>{total_files}</code>")
+    lines.append("│")
+    lines.append(f"<b>╰─────────────────────⍕</b>")
+    await rju.edit("\n".join(lines))
 
 
 @Client.on_message(filters.command('invite') & filters.user(ADMINS))

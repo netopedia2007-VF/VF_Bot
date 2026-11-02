@@ -3,121 +3,146 @@ from struct import pack
 import re
 import base64
 from pyrogram.file_id import FileId
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, OperationFailure
 from umongo import Instance, Document, fields
 from motor.motor_asyncio import AsyncIOMotorClient
 from marshmallow.exceptions import ValidationError
 import urllib.parse
-from info import CAPTION_LANGUAGES, DATABASE_URI, DATABASE_URI2, DATABASE_NAME, COLLECTION_NAME, USE_CAPTION_FILTER, MAX_B_TN, MOVIE_UPDATE_CHANNEL, OWNERID, UPDATE_CHANNEL_HEADER, BOT_USERNAME
+from info import (
+    CAPTION_LANGUAGES, DATABASE_URIS, DATABASE_NAME, COLLECTION_NAME,
+    USE_CAPTION_FILTER, MAX_B_TN, MOVIE_UPDATE_CHANNEL,
+    UPDATE_CHANNEL_HEADER, BOT_USERNAME, BOT_TOKEN,
+)
 from utils import get_settings, save_group_settings, temp, get_status
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
-#---------------------------------------------------------
-# Some basic variables needed
-tempDict = {'indexDB': DATABASE_URI}
-
-# Primary DB
-client = AsyncIOMotorClient(DATABASE_URI)
-db = client[DATABASE_NAME]
-instance = Instance.from_db(db)
-
-#secondary db
-client2 = AsyncIOMotorClient(DATABASE_URI2)
-db2 = client2[DATABASE_NAME]
-instance2 = Instance.from_db(db2)
 
 
-# Primary DB Model
-@instance.register
-class Media(Document):
-    file_id = fields.StrField(attribute='_id')
-    file_ref = fields.StrField(allow_none=True)
-    file_name = fields.StrField(required=True)
-    file_size = fields.IntField(required=True)
-    file_type = fields.StrField(allow_none=True)
-    mime_type = fields.StrField(allow_none=True)
-    caption = fields.StrField(allow_none=True)
-    raw_file_id = fields.StrField(allow_none=True)  # Original Telegram file_id for send_cached_media
+def _make_media_model(inst, name):
+    """Factory: register a Media document on *inst*."""
+    @inst.register
+    class _Media(Document):
+        file_id = fields.StrField(attribute='_id')
+        file_ref = fields.StrField(allow_none=True)
+        file_name = fields.StrField(required=True)
+        file_size = fields.IntField(required=True)
+        file_type = fields.StrField(allow_none=True)
+        mime_type = fields.StrField(allow_none=True)
+        caption = fields.StrField(allow_none=True)
+        raw_file_id = fields.StrField(allow_none=True)
 
-    class Meta:
-        indexes = ('$file_name', )
-        collection_name = COLLECTION_NAME
+        class Meta:
+            indexes = ('$file_name', )
+            collection_name = COLLECTION_NAME
 
-@instance2.register
-class Media2(Document):
-    file_id = fields.StrField(attribute='_id')
-    file_ref = fields.StrField(allow_none=True)
-    file_name = fields.StrField(required=True)
-    file_size = fields.IntField(required=True)
-    file_type = fields.StrField(allow_none=True)
-    mime_type = fields.StrField(allow_none=True)
-    caption = fields.StrField(allow_none=True)
-    raw_file_id = fields.StrField(allow_none=True)  # Original Telegram file_id for send_cached_media
+    _Media.__name__ = name
+    _Media.__qualname__ = name
+    return _Media
 
-    class Meta:
-        indexes = ('$file_name', )
-        collection_name = COLLECTION_NAME
 
-async def choose_mediaDB():
-    """This Function chooses which database to use based on the value of indexDB key in the dict tempDict."""
-    global saveMedia
-    if tempDict['indexDB'] == DATABASE_URI:
-        logger.info("Using first db (Media)")
-        saveMedia = Media
-    else:
-        logger.info("Using second db (Media2)")
-        saveMedia = Media2
+media_clients = []
+media_dbs = []
+media_models = []
+
+for _i, _uri in enumerate(DATABASE_URIS):
+    _client = AsyncIOMotorClient(_uri)
+    _db = _client[DATABASE_NAME]
+    _inst = Instance.from_db(_db)
+    _model = _make_media_model(_inst, f"Media{_i}")
+    media_clients.append(_client)
+    media_dbs.append(_db)
+    media_models.append(_model)
+
+_full_dbs: set = set()
+_all_full_logged = False
+
+
+async def ensure_all_indexes():
+    """Build text indexes on every media DB. Never abort startup on error."""
+    for i, model in enumerate(media_models):
+        try:
+            await model.ensure_indexes()
+            logger.info("Media DB %d: indexes ensured", i)
+        except Exception as e:
+            logger.error("Media DB %d: failed to ensure indexes: %s", i, e)
+
 
 async def save_file(bot, media):
-  """Save file in database"""
-  global saveMedia
-  raw_file_id = media.file_id  # Preserve original Telegram file_id for send_cached_media
-  file_id, file_ref = unpack_new_file_id(raw_file_id)
-  file_name = re.sub(r"(_|\-|\.|\+)", " ", str(media.file_name))
-  try:
-    if saveMedia == Media2: 
-        if await Media.count_documents({'file_id': file_id}, limit=1):
-            logger.warning(f'{file_name} is already saved in primary database!')
+    """Save file — tries each media DB; skips full/unreachable DBs."""
+    global _all_full_logged
+
+    raw_file_id = media.file_id
+    file_id, file_ref = unpack_new_file_id(raw_file_id)
+    file_name = re.sub(r"(_|\-|\.|\+)", " ", str(media.file_name))
+
+    # Duplicate check across ALL media DBs
+    for model in media_models:
+        try:
+            if await model.count_documents({'file_id': file_id}, limit=1):
+                logger.warning('%s is already saved in database', file_name)
+                return False, 0
+        except Exception:
+            pass  # skip unreachable/full DBs for dup-check
+
+    # Write to first DB with space
+    for idx, model in enumerate(media_models):
+        if idx in _full_dbs:
+            continue
+        try:
+            file = model(
+                file_id=file_id, file_ref=file_ref, file_name=file_name,
+                file_size=media.file_size, file_type=media.file_type,
+                mime_type=media.mime_type,
+                caption=media.caption.html if media.caption else None,
+                raw_file_id=raw_file_id,
+            )
+        except ValidationError:
+            logger.exception('Validation error building media document')
+            return False, 2
+
+        try:
+            await file.commit()
+        except DuplicateKeyError:
+            logger.warning('%s already in media DB %d', file_name, idx)
+            existing = await model.find_one({'file_id': file_id})
+            if existing and not getattr(existing, 'raw_file_id', None):
+                existing.raw_file_id = raw_file_id
+                await existing.commit()
             return False, 0
-    file = saveMedia(
-        file_id=file_id,
-        file_ref=file_ref,
-        file_name=file_name,
-        file_size=media.file_size,
-        file_type=media.file_type,
-        mime_type=media.mime_type,
-        caption=media.caption.html if media.caption else None,
-        raw_file_id=raw_file_id,
-    )
-  except ValidationError:
-    logger.exception('Error occurred while saving file in database')
-    return False, 2
-  else:
-    try:
-      await file.commit()
-    except DuplicateKeyError:
-      logger.warning(f'{getattr(media, "file_name", "NO_FILE")} is already saved in database')
-      # Patch existing record with raw_file_id so re-indexing fixes broken files
-      existing = await saveMedia.find_one({'file_id': file_id})
-      if existing and not getattr(existing, 'raw_file_id', None):
-          existing.raw_file_id = raw_file_id
-          await existing.commit()
-          logger.info(f'Updated existing record {file_name} with raw_file_id')
-      return False, 0
-    else:
-        logger.info(f'{getattr(media, "file_name", "NO_FILE")} is saved to database')
+        except OperationFailure as e:
+            if e.code == 8000:
+                logger.warning("Media DB %d over quota (Atlas 8000). Trying next.", idx)
+                _full_dbs.add(idx)
+                continue
+            logger.exception('OperationFailure saving to DB %d', idx)
+            return False, 2
+        except Exception as e:
+            logger.error("Media DB %d unreachable or error: %s. Trying next.", idx, e)
+            _full_dbs.add(idx)
+            continue
+
+        # Success
+        _all_full_logged = False
+        logger.info('%s saved to media DB %d', file_name, idx)
         try:
             bot_id = getattr(getattr(bot, 'me', None), 'id', None) or int(BOT_TOKEN.split(":")[0])
             if await get_status(bot_id):
                 await send_msg(bot, file.file_name, file.caption)
-        except Exception as e:
-            logger.error(f"Error triggering send_msg: {e}")
+        except Exception as exc:
+            logger.error("Error triggering send_msg: %s", exc)
         return True, 1
 
+    # All DBs full
+    if not _all_full_logged:
+        logger.error("ALL media databases are over quota — cannot save new files!")
+        _all_full_logged = True
+    return False, 2
+
+
 async def get_search_results(chat_id, query, file_type=None, max_results=10, offset=0, filter=False):
-    """For given query return (results, next_offset)"""
+    """For given query return (results, next_offset, total_results)"""
     if chat_id is not None:
         settings = await get_settings(int(chat_id))
         try:
@@ -132,92 +157,83 @@ async def get_search_results(chat_id, query, file_type=None, max_results=10, off
                 max_results = 10
             else:
                 max_results = int(MAX_B_TN)
+
     query = query.strip()
     if not query:
         raw_pattern = '.'
     elif ' ' not in query:
-        raw_pattern = r'(\b|[\.\+\-_])' + query + r'(\b|[\.\+\-_])'
+        raw_pattern = r'(\b|[\.\\+\-_])' + query + r'(\b|[\.\\+\-_])'
     else:
-        raw_pattern = query.replace(' ', r'.*[\s\.\+\-_()]')
-    
+        raw_pattern = query.replace(' ', r'.*[\s\.\\+\-_()]')
     try:
         regex = re.compile(raw_pattern, flags=re.IGNORECASE)
     except:
         return []
 
     if USE_CAPTION_FILTER:
-        filter = {'$or': [{'file_name': regex}, {'caption': regex}]}
+        filt = {'$or': [{'file_name': regex}, {'caption': regex}]}
     else:
-        filter = {'file_name': regex}
-
+        filt = {'file_name': regex}
     if file_type:
-        filter['file_type'] = file_type
+        filt['file_type'] = file_type
 
-    total_results = ((await Media.count_documents(filter))+(await Media2.count_documents(filter)))
+    total_results = sum(await m.count_documents(filt) for m in media_models)
 
-    #verifies max_results is an even number or not
-    if max_results%2 != 0: 
-        logger.info(f"Since max_results is an odd number ({max_results}), bot will use {max_results+1} as max_results to make it even.")
+    if max_results % 2 != 0:
         max_results += 1
 
-    cursor = Media.find(filter)
-    cursor2 = Media2.find(filter)
+    # Fetch from DBs in reverse order (newest first)
+    files = []
+    remaining = max_results
+    global_skip = offset
 
-    cursor.sort('$natural', -1)
-    cursor2.sort('$natural', -1)
+    for model in reversed(media_models):
+        if remaining <= 0:
+            break
+        count_in_db = await model.count_documents(filt)
+        if global_skip >= count_in_db:
+            global_skip -= count_in_db
+            continue
+        cursor = model.find(filt).sort('$natural', -1)
+        cursor.skip(global_skip).limit(remaining)
+        batch = await cursor.to_list(length=remaining)
+        files.extend(batch)
+        remaining -= len(batch)
+        global_skip = 0
 
-    cursor2.skip(offset).limit(max_results)
-
-    fileList2 = await cursor2.to_list(length=max_results)
-    if len(fileList2)<max_results:
-        next_offset = offset+len(fileList2)
-        cursorSkipper = (next_offset-(await Media2.count_documents(filter)))
-        cursor.skip(cursorSkipper if cursorSkipper>=0 else 0).limit(max_results-len(fileList2))
-        fileList1 = await cursor.to_list(length=(max_results-len(fileList2)))
-        files = fileList2+fileList1
-        next_offset = next_offset + len(fileList1)
-    else:
-        files = fileList2
-        next_offset = offset + max_results
+    next_offset = offset + len(files)
     if next_offset >= total_results:
         next_offset = ''
     return files, next_offset, total_results
 
 
 async def get_bad_files(query, file_type=None, filter=False):
-    """For given query return (results, next_offset)"""
+    """For given query return (results, total_results)"""
     query = query.strip()
     if not query:
         raw_pattern = '.'
     elif ' ' not in query:
-        raw_pattern = r'(\b|[\.\+\-_])' + query + r'(\b|[\.\+\-_])'
+        raw_pattern = r'(\b|[\.\\+\-_])' + query + r'(\b|[\.\\+\-_])'
     else:
-        raw_pattern = query.replace(' ', r'.*[\s\.\+\-_()]')
-    
+        raw_pattern = query.replace(' ', r'.*[\s\.\\+\-_()]')
     try:
         regex = re.compile(raw_pattern, flags=re.IGNORECASE)
     except:
         return []
-
     if USE_CAPTION_FILTER:
-        filter = {'$or': [{'file_name': regex}, {'caption': regex}]}
+        filt = {'$or': [{'file_name': regex}, {'caption': regex}]}
     else:
-        filter = {'file_name': regex}
-
+        filt = {'file_name': regex}
     if file_type:
-        filter['file_type'] = file_type
+        filt['file_type'] = file_type
 
-    cursor = Media.find(filter)
-    cursor2 = Media2.find(filter)
+    files = []
+    for model in reversed(media_models):
+        cnt = await model.count_documents(filt)
+        cursor = model.find(filt).sort('$natural', -1)
+        files.extend(await cursor.to_list(length=cnt))
+    return files, len(files)
 
-    cursor.sort('$natural', -1)
-    cursor2.sort('$natural', -1)
-
-    files = ((await cursor2.to_list(length=(await Media2.count_documents(filter))))+(await cursor.to_list(length=(await Media.count_documents(filter)))))
-
-    total_results = len(files)
-
-    return files, total_results
 
 def get_sendable_file_id(file_doc):
     """Reconstruct a complete Pyrogram file_id with file_reference embedded.
@@ -250,13 +266,67 @@ def get_sendable_file_id(file_doc):
 
 
 async def get_file_details(query):
-    filter = {'file_id': query}
-    cursor = Media.find(filter)
-    filedetails = await cursor.to_list(length=1)
-    if not filedetails:
-        cursor2 = Media2.find(filter)
-        filedetails = await cursor2.to_list(length=1)
-    return filedetails
+    filt = {'file_id': query}
+    for model in media_models:
+        cursor = model.find(filt)
+        filedetails = await cursor.to_list(length=1)
+        if filedetails:
+            return filedetails
+    return []
+
+
+async def delete_media_file(file_id):
+    """Delete a file by _id from whichever media DB holds it."""
+    for model in media_models:
+        result = await model.collection.delete_one({'_id': file_id})
+        if result.deleted_count:
+            return True
+    return False
+
+
+async def delete_media_files_many(filter_dict):
+    """Delete matching files across all media DBs. Returns total deleted."""
+    total = 0
+    for model in media_models:
+        result = await model.collection.delete_many(filter_dict)
+        total += result.deleted_count
+    return total
+
+
+async def drop_all_media():
+    """Drop the media collection in every media DB."""
+    for model in media_models:
+        await model.collection.drop()
+
+
+async def count_all_media(filter_dict=None):
+    if filter_dict is None:
+        filter_dict = {}
+    return sum(await m.count_documents(filter_dict) for m in media_models)
+
+
+async def get_media_db_stats():
+    """Per-DB stats for /stats command."""
+    stats = []
+    for i, db in enumerate(media_dbs):
+        try:
+            st = await db.command('dbStats')
+            file_count = await media_models[i].count_documents()
+            stats.append({
+                'index': i,
+                'files': file_count,
+                'data_size': st.get('dataSize', 0),
+                'index_size': st.get('indexSize', 0),
+            })
+        except Exception as e:
+            logger.error("Media DB %d stats failed: %s", i, e)
+            stats.append({
+                'index': i,
+                'files': 0,
+                'data_size': 0,
+                'index_size': 0,
+            })
+    return stats
 
 
 def encode_file_id(s: bytes) -> str:
@@ -453,9 +523,3 @@ async def send_msg(bot, filename, caption):
         logger.info(f"Successfully posted update notification for '{filename}' in {MOVIE_UPDATE_CHANNEL}")
     except Exception as e:
         logger.exception(f"Failed to send movie update to {MOVIE_UPDATE_CHANNEL}: {e}")
-
-
-
-
-
-

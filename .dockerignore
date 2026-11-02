@@ -1,0 +1,11 @@
+
+.env
+*.session
+*.session-shm
+*.session-wal
+*.session-journal
+.venv
+.git
+__pycache__
+backup_*
+*.log

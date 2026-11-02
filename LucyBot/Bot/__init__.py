@@ -14,7 +14,6 @@ logging.getLogger("aiohttp.web").setLevel(logging.ERROR)
 
 from pyrogram import Client
 from pyrogram.errors import FloodWait, ChannelPrivate, PeerIdInvalid
-from database.ia_filterdb import Media
 from info import *
 from utils import temp
 from typing import Union, Optional, AsyncGenerator

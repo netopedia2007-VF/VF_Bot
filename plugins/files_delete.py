@@ -2,7 +2,7 @@ import re
 import logging
 from pyrogram import Client, filters
 from info import DELETE_CHANNELS
-from database.ia_filterdb import Media, Media2, unpack_new_file_id
+from database.ia_filterdb import delete_media_file, delete_media_files_many, unpack_new_file_id
 
 logger = logging.getLogger(__name__)
 
@@ -21,48 +21,24 @@ async def deletemultiplemedia(bot, message):
         return
 
     file_id, file_ref = unpack_new_file_id(media.file_id)
-    if await Media.count_documents({'file_id': file_id}):
-        result = await Media.collection.delete_one({
-            '_id': file_id,
-        })
-    else:
-        result = await Media2.collection.delete_one({
-            '_id': file_id,
-        })
-    if result.deleted_count:
+    if await delete_media_file(file_id):
         logger.info('File is successfully deleted from database.')
     else:
         file_name = re.sub(r"(_|\-|\.|\+)", " ", str(media.file_name))
-        result = await Media.collection.delete_many({
+        deleted = await delete_media_files_many({
             'file_name': file_name,
             'file_size': media.file_size,
             'mime_type': media.mime_type
-            })
-        if result.deleted_count:
+        })
+        if deleted:
             logger.info('File is successfully deleted from database.')
         else:
-            result = await Media2.collection.delete_many({
-                'file_name': file_name,
+            deleted = await delete_media_files_many({
+                'file_name': media.file_name,
                 'file_size': media.file_size,
                 'mime_type': media.mime_type
-                })
-            if result.deleted_count:
+            })
+            if deleted:
                 logger.info('File is successfully deleted from database.')
             else:
-                result = await Media.collection.delete_many({
-                    'file_name': media.file_name,
-                    'file_size': media.file_size,
-                    'mime_type': media.mime_type
-                })
-                if result.deleted_count:
-                    logger.info('File is successfully deleted from database.')
-                else:
-                    result = await Media2.collection.delete_many({
-                        'file_name': media.file_name,
-                        'file_size': media.file_size,
-                        'mime_type': media.mime_type
-                    })
-                    if result.deleted_count:
-                        logger.info('File is successfully deleted from database.')
-                    else:
-                        logger.info('File not found in database.')
+                logger.info('File not found in database.')

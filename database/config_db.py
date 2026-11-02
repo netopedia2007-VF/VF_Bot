@@ -1,5 +1,5 @@
 from motor.motor_asyncio import AsyncIOMotorClient
-from info import DATABASE_URI
+from info import DATABASE_URI0
 from datetime import datetime
 
 class Database:
@@ -127,4 +127,4 @@ class Database:
         return configuration.get(key, False)
 
 
-mdb = Database(DATABASE_URI, "admin_database")
+mdb = Database(DATABASE_URI0, "admin_database")

@@ -1,5 +1,13 @@
 import os
 import re
+import sys
+
+# Load .env file if python-dotenv is installed (never overrides existing env vars).
+try:
+    from dotenv import load_dotenv
+    load_dotenv(override=False)
+except ImportError:
+    pass
 
 from Script import script
 
@@ -82,10 +90,10 @@ def build_url():
 
 
 # Core bot credentials
-SESSION = env_str("SESSION", "BQIu-tsAfQCd7Iw_e4v1WIUSivB_E2yNDVMOev0ySEZqtbtPxRYki9BytbZAyigmaGNcxV5RYAnbiIalpPgXsgfc8C4i8gSlTli5k_25p3J7JbyrOWRxs1NeMSYyIp09JSi94Q3uj2VeLWZNQRacPtHe-Soigj5SE65JKLczD2FAmrIF9YEsRs572UVgjPYcvp2pIKo-FBkp8HKKzuDIMWnCb9iqHiIFfQNzDkmYUuDxQ-mvrc8DWJeoGUwCUUO9WOZTT8_Go4DywbAhFWPwCg8qLI-pZMEqJiPdMfDiCPNu_dS4gwjsOulpozfVKiQ_rfR7VQ-rk5G_HgWeksCRAGYZcMX_7AAAAAFrMhFWAA")
-API_ID = env_int("API_ID", 36633307)
-API_HASH = env_str("API_HASH", "a309e978fc781390093bdc509b289022")
-BOT_TOKEN = env_str("BOT_TOKEN", "8790485777:AAExBk4hiRZEkPSP7XS7rhnVsxWs1UPO8X0")
+SESSION = env_str("SESSION")
+API_ID = env_int("API_ID")
+API_HASH = env_str("API_HASH")
+BOT_TOKEN = env_str("BOT_TOKEN")
 BOT_USERNAME = env_str("BOT_USERNAME", "VeloraMoviesBot")
 SESSION_NAME = env_str("SESSION_NAME", "VeloraFilms")
 
@@ -125,10 +133,32 @@ REQST_CHANNEL = env_id("REQST_CHANNEL_ID", "-1003924674887")
 SUPPORT_CHAT_ID = env_id("SUPPORT_CHAT_ID", "-1003924674887")
 
 # Database
-DATABASE_URI = env_str("DATABASE_URI", "mongodb+srv://hacker_G:fgE9tgSbmCdAjS48@cluster2.80xswem.mongodb.net/?appName=Cluster2")
-DATABASE_URI2 = env_str("DATABASE_URI2", "mongodb+srv://luckyishighonmusic_db_user:9qlF119ZyvlbfxZw@luckyc3.uug8rci.mongodb.net/")
+DATABASE_URI0 = env_str("DATABASE_URI0")          # non-media (required)
+DATABASE_URI = env_str("DATABASE_URI")             # legacy media DB1 alias
+DATABASE_URI2 = env_str("DATABASE_URI2")           # legacy media DB2 alias
+
+# Media databases: prefer DATABASE_URIS (comma-separated), fall back to legacy vars
+_media_uris_raw = env_str("DATABASE_URIS")
+if _media_uris_raw:
+    DATABASE_URIS = [u.strip() for u in _media_uris_raw.split(",") if u.strip()]
+else:
+    DATABASE_URIS = [u for u in (DATABASE_URI, DATABASE_URI2) if u]
+
 DATABASE_NAME = env_str("DATABASE_NAME", "Movies")
 COLLECTION_NAME = env_str("COLLECTION_NAME", "VF_files")
+
+# ---------- Startup validation ----------
+_REQUIRED_STR = {"SESSION": SESSION, "API_HASH": API_HASH, "BOT_TOKEN": BOT_TOKEN, "DATABASE_URI0": DATABASE_URI0}
+_missing = [k for k, v in _REQUIRED_STR.items() if not v]
+if not ENV.get("API_ID"):
+    _missing.append("API_ID")
+_sep = ", "
+if _missing:
+    print(f"FATAL: Missing required env var(s): {_sep.join(sorted(_missing))}", file=sys.stderr)
+    sys.exit(1)
+if not DATABASE_URIS:
+    print("FATAL: No media DB URI. Set DATABASE_URIS or DATABASE_URI/DATABASE_URI2.", file=sys.stderr)
+    sys.exit(1)
 
 # Feature switches
 CACHE_TIME = env_int("CACHE_TIME", 300)
@@ -142,7 +172,7 @@ NO_RESULTS_MSG = env_bool("NO_RESULTS_MSG", True)
 MAX_BTN = env_bool("MAX_BTN", True)
 P_TTI_SHOW_OFF = env_bool("P_TTI_SHOW_OFF", False)
 IMDB = env_bool("IMDB", False)
-TMDB_API_KEY = env_str("TMDB_API_KEY", "32f756cc528fc65c6fc3063d084a5b7e")
+TMDB_API_KEY = env_str("TMDB_API_KEY")
 AUTO_FFILTER = env_bool("AUTO_FFILTER", True)
 AUTO_DELETE = env_bool("AUTO_DELETE", True)
 SINGLE_BUTTON = env_bool("SINGLE_BUTTON", False)
@@ -169,8 +199,8 @@ BATCH_FILE_CAPTION = ENV.get("BATCH_FILE_CAPTION", CUSTOM_FILE_CAPTION)
 IMDB_TEMPLATE = ENV.get("IMDB_TEMPLATE", script.IMDB_TEMPLATE_TXT)
 
 # Links and external services
-SHORTLINK_URL = env_str("SHORTLINK_URL", "linkshortify.com/")
-SHORTLINK_API = env_str("SHORTLINK_API", "573350da0e10a5a44f7e6fec3bc2b3f836b47805")
+SHORTLINK_URL = env_str("SHORTLINK_URL", "shortxlinks.com/")
+SHORTLINK_API = env_str("SHORTLINK_API")
 TUTORIAL = env_str("TUTORIAL", "https://t.me/Infinix_Tutorial/14")
 HOW_TO_VERIFY = env_str("HOW_TO_VERIFY", "https://t.me/Infinix_Tutorial/14")
 SUPPORT_CHAT = env_str("SUPPORT_CHAT", "https://t.me/Infinix_Support")

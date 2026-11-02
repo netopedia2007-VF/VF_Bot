@@ -30,3 +30,5 @@ scratch/
 .venv/
 test_env/
 *.log
+
+backup_*/

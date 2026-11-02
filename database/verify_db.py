@@ -2,7 +2,7 @@ from os import environ
 from datetime import timedelta, datetime
 from pymongo import MongoClient
 import pytz
-from info import DATABASE_URI, DATABASE_NAME
+from info import DATABASE_URI0, DATABASE_NAME
 
 class VR_db:
     def __init__(self, db_url, db_name, timezone):
@@ -51,5 +51,5 @@ class VR_db:
         count = self.collection.count_documents({'verified_at': {'$gt': start_datetime, '$lt': end_datetime}})
         return count
 
-vr_db = VR_db(DATABASE_URI, DATABASE_NAME, 'Asia/Kolkata')
+vr_db = VR_db(DATABASE_URI0, DATABASE_NAME, 'Asia/Kolkata')
           
